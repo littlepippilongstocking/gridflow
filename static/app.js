@@ -77,16 +77,32 @@ function renderGrid() {
       <span>from <b>${t.count}</b> tiles</span>
     </div>` : "";
 }
-$("#grid-file").onchange = async (e) => {
-  const file = e.target.files[0]; if (!file) return;
+async function uploadGrid(file) {
+  if (!file || !file.type.startsWith("image/")) { toast("Drop an image of your grid.", true); return; }
   const fd = new FormData(); fd.append("file", file);
   busy($("#grid-panel"), true);
   try {
     state.grid = await api("/api/grid/screenshot", { method: "POST", body: fd });
     renderGrid(); toast(`Grid updated: ${state.grid.tiles.length} tiles found.`); loadQueue();
   } catch (err) { toast(err.message, true); }
-  finally { busy($("#grid-panel"), false); e.target.value = ""; }
-};
+  finally { busy($("#grid-panel"), false); }
+}
+$("#grid-file").onchange = async (e) => { if (e.target.files[0]) await uploadGrid(e.target.files[0]); e.target.value = ""; };
+
+// Drag a grid screenshot straight from Photos or Finder onto the grid panel.
+(function wireGridDrop() {
+  const zone = $("#grid-panel");
+  let depth = 0;
+  const has = (e) => e.dataTransfer && [...e.dataTransfer.types].includes("Files");
+  zone.addEventListener("dragenter", (e) => { if (!has(e)) return; e.preventDefault(); depth++; zone.classList.add("droptarget"); });
+  zone.addEventListener("dragover", (e) => { if (!has(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = "copy"; });
+  zone.addEventListener("dragleave", () => { if (--depth <= 0) { depth = 0; zone.classList.remove("droptarget"); } });
+  zone.addEventListener("drop", async (e) => {
+    if (!has(e)) return;
+    e.preventDefault(); depth = 0; zone.classList.remove("droptarget");
+    if (e.dataTransfer.files[0]) await uploadGrid(e.dataTransfer.files[0]);
+  });
+})();
 $("#grid-clear").onclick = async () => {
   if (!confirm("Forget the current grid?")) return;
   state.grid = await api("/api/grid", { method: "DELETE" }); renderGrid(); loadQueue();
@@ -193,14 +209,31 @@ function renderDetail() {
 }
 document.querySelectorAll('input[name=view]').forEach((r) => r.onchange = (e) => { state.view = e.target.value; renderDetail(); });
 
-$("#photo-files").onchange = async (e) => {
-  const files = [...e.target.files]; if (!files.length) return;
+async function uploadPhotos(fileList) {
+  const files = [...fileList].filter((f) => f.type.startsWith("image/"));
+  if (!files.length) { toast("No image files found in what you dropped.", true); return; }
   const fd = new FormData(); files.forEach((f) => fd.append("files", f));
   busy($("#detail-panel"), true);
   try { setCurrent(await api(`/api/posts/${state.current.id}/photos`, { method: "POST", body: fd })); toast(`${files.length} photo(s) added.`); loadQueue(); }
   catch (err) { toast(err.message, true); }
-  finally { busy($("#detail-panel"), false); e.target.value = ""; }
-};
+  finally { busy($("#detail-panel"), false); }
+}
+$("#photo-files").onchange = async (e) => { if (e.target.files.length) await uploadPhotos(e.target.files); e.target.value = ""; };
+
+// Drag photos straight from the macOS Photos app (or Finder) onto the post.
+(function wirePhotoDrop() {
+  const zone = $("#detail-panel");
+  let depth = 0;
+  const has = (e) => e.dataTransfer && [...e.dataTransfer.types].includes("Files");
+  zone.addEventListener("dragenter", (e) => { if (!has(e) || !state.current) return; e.preventDefault(); depth++; zone.classList.add("droptarget"); });
+  zone.addEventListener("dragover", (e) => { if (!has(e) || !state.current) return; e.preventDefault(); e.dataTransfer.dropEffect = "copy"; });
+  zone.addEventListener("dragleave", () => { if (--depth <= 0) { depth = 0; zone.classList.remove("droptarget"); } });
+  zone.addEventListener("drop", async (e) => {
+    if (!has(e) || !state.current) return;
+    e.preventDefault(); depth = 0; zone.classList.remove("droptarget");
+    if (e.dataTransfer.files.length) await uploadPhotos(e.dataTransfer.files);
+  });
+})();
 $("#process").onclick = async () => {
   busy($("#detail-panel"), true); $("#detail-status").textContent = "Processing…";
   try { setCurrent(await api(`/api/posts/${state.current.id}/process`, { method: "POST" })); toast("Photos matched and ordered."); loadQueue(); }

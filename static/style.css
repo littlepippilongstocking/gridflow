@@ -75,3 +75,7 @@ form.inline { display: flex; gap: 8px; }
 .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--panel-2); color: var(--text); padding: 10px 16px; border-radius: 10px; box-shadow: 0 6px 24px rgba(0,0,0,.5); font-size: 14px; }
 .toast.error { color: var(--danger); }
 .busy { opacity: .6; pointer-events: none; }
+
+.panel { position: relative; }
+.droptarget { outline: 2px dashed var(--accent); outline-offset: -8px; }
+.droptarget::before { content: "Drop to upload"; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 18px; font-weight: 600; color: var(--accent); background: rgba(16,24,34,.82); border-radius: var(--radius); z-index: 5; pointer-events: none; }

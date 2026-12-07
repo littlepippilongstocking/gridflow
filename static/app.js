@@ -248,6 +248,7 @@ function renderDetail() {
         <img class="over" src="${shown}" alt="">
         ${isCover ? `<span class="cover-tag">★ Cover</span>` : `<span class="num">${i + 1}</span>`}
         ${jump ? `<span class="jump" style="color:${jump[1]}" title="How different this photo looks from the one before it">${jump[0]}</span>` : ""}
+        ${ph.low_res ? `<span class="lowres" title="This photo exports at ${ph.export_w}×${ph.export_h}px — below Instagram's 1080px width, so it will look soft once posted. Upload a larger version.">⚠ Low-res</span>` : ""}
       </div>
       <div class="change">${processed ? changeSummary(ph.profile, ph.edited_profile) : "&nbsp;"}</div>
       <div class="row">
@@ -262,7 +263,8 @@ function renderDetail() {
     const ph = byId[id];
     return { orig: ph.original_full_url || ph.original_url,   // full resolution for the large view
              edited: ph.edited_url ? ph.edited_url + "?v=" + v : null,
-             label: i === 0 ? "★ Cover" : "Photo " + (i + 1), name: ph.name || "" };
+             label: i === 0 ? "★ Cover" : "Photo " + (i + 1), name: ph.name || "",
+             lowRes: ph.low_res, exportW: ph.export_w, exportH: ph.export_h };
   });
   // Click a photo (not its buttons) to open the before/after view.
   $("#photos").querySelectorAll(".photo .frame").forEach((fr, i) => {
@@ -297,7 +299,8 @@ function renderLightbox() {
   $("#lb-stage").innerHTML = ph.edited
     ? panel(ph.orig, "Original") + panel(ph.edited, "Edited")
     : `${panel(ph.orig, "Original")}<figure class="lb-panel empty"><div class="lb-note">Not processed yet.<br>Press <b>Process</b> to tone this photo to your grid.</div><figcaption>Edited</figcaption></figure>`;
-  $("#lb-caption").innerHTML = `<b>${esc(ph.label)}</b>${ph.name ? " · " + esc(ph.name) : ""} <span class="lb-count">${state.lbIndex + 1} / ${list.length}</span>`;
+  $("#lb-caption").innerHTML = `<b>${esc(ph.label)}</b>${ph.name ? " · " + esc(ph.name) : ""} <span class="lb-count">${state.lbIndex + 1} / ${list.length}</span>`
+    + (ph.lowRes ? `<div class="lb-lowres">⚠ Exports at ${ph.exportW}×${ph.exportH}px — below Instagram's 1080px width. Upload a larger version for a sharp post.</div>` : "");
   const multi = list.length > 1;
   $("#lb-prev").classList.toggle("hidden", !multi);
   $("#lb-next").classList.toggle("hidden", !multi);

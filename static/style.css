@@ -222,3 +222,16 @@ body.lb-open { overflow: hidden; }
   .lb-stage { flex-direction: column; gap: 12px; }
   .lb-nav { top: auto; bottom: 46px; transform: none; }
 }
+
+/* ---------- low-resolution warning ---------- */
+.photo .frame .lowres {
+  position: absolute; left: 8px; bottom: 8px; z-index: 2;
+  background: var(--danger); color: #250a0e; font-weight: 700; font-size: 11px;
+  padding: 3px 8px; border-radius: 999px; letter-spacing: .2px;
+  box-shadow: 0 2px 8px rgba(0,0,0,.35); cursor: help;
+}
+.lb-lowres {
+  margin: 8px auto 0; max-width: 620px;
+  color: #ffd7dc; background: rgba(255,107,122,.14); border: 1px solid var(--danger);
+  border-radius: 8px; padding: 7px 12px; font-size: 13px;
+}

@@ -21,6 +21,34 @@ app = FastAPI(title="GridFlow", version="0.1.0")
 store.ensure_dirs()
 
 THUMB_SIDE = 480
+LOWRES_MIN = 1080   # Instagram displays feed posts 1080 px wide; warn below this
+
+
+def _predict_export(w: int, h: int, ratio: Optional[float], max_side: int) -> tuple:
+    """Dimensions a photo will export at (mirrors crop_to_ratio then resize_max)."""
+    if w <= 0 or h <= 0:
+        return (0, 0)
+    if ratio is not None and abs((w / h) - ratio) >= 1e-3:
+        if (w / h) > ratio:
+            w = round(h * ratio)
+        else:
+            h = round(w / ratio)
+    m = max(w, h)
+    if m > max_side:
+        s = max_side / m
+        w, h = round(w * s), round(h * s)
+    return (int(w), int(h))
+
+
+def _source_dims(ph: Dict[str, Any], pid: str) -> tuple:
+    """(width, height) of a photo's stored original; reads the header if not cached."""
+    if ph.get("w") and ph.get("h"):
+        return int(ph["w"]), int(ph["h"])
+    try:
+        with Image.open(store.original_path(pid, ph["id"], ph.get("ext", "jpg"))) as im:
+            return im.size
+    except Exception:  # noqa: BLE001
+        return (0, 0)
 ALLOWED_EXT = {"jpg", "jpeg", "png", "webp", "heic", "heif", "tif", "tiff", "bmp"}
 
 
@@ -166,14 +194,21 @@ class OrderIn(BaseModel):
 
 def _post_payload(post: Dict[str, Any]) -> Dict[str, Any]:
     pid = post["id"]
+    settings = store.get_settings()
+    ratio = imaging.parse_ratio(settings.get("output_ratio", "4:5"))
+    max_side = int(settings.get("max_side", 2160))
     photos = []
     for ph in post["photos"]:
+        sw, sh = _source_dims(ph, pid)
+        ew, eh = _predict_export(sw, sh, ratio, max_side)
+        low_res = bool(ew and eh and min(ew, eh) < LOWRES_MIN)
         photos.append({
             "id": ph["id"], "name": ph["name"],
             "original_url": f"/files/posts/{pid}/thumbs/{ph['id']}.jpg",          # 480px, for the grid cards
             "original_full_url": f"/files/posts/{pid}/originals/{ph['id']}.{ph.get('ext', 'jpg')}",  # full res, for the lightbox
             "edited_url": f"/files/posts/{pid}/edited/{ph['id']}.jpg" if store.edited_path(pid, ph["id"]).exists() else None,
             "profile": ph.get("profile"), "edited_profile": ph.get("edited_profile"),
+            "src_w": sw, "src_h": sh, "export_w": ew, "export_h": eh, "low_res": low_res,
         })
     out = dict(post)
     out["photos"] = photos
@@ -226,7 +261,8 @@ async def api_add_photos(post_id: str, files: List[UploadFile] = File(...)):
         phid = store.new_id("ph")
         store.original_path(post_id, phid, ext).write_bytes(data)
         _save_thumb(img, store.thumb_path(post_id, phid))
-        post["photos"].append({"id": phid, "name": f.filename or phid, "ext": ext, "profile": imaging.analyze(img)})
+        post["photos"].append({"id": phid, "name": f.filename or phid, "ext": ext,
+                               "w": img.size[0], "h": img.size[1], "profile": imaging.analyze(img)})
         post["order"].append(phid)
     post["flow"] = None
     store.save_post(post)

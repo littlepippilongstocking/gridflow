@@ -68,14 +68,13 @@ function renderGrid() {
     : `<div class="empty">No grid yet. Upload a screenshot of your profile grid.</div>`;
   const t = g.target;
   $("#target").innerHTML = t ? `
+    <div class="lead">New photos are matched to this look, taken from your ${t.count} most recent tiles:</div>
     <div class="swatches">${t.palette.map(([hex]) => `<div class="swatch" style="background:${hex}" title="${hex}"></div>`).join("")}</div>
     <div class="stats">
       <span>Brightness <b>${fmt(t.brightness)}</b>/100</span>
-      <span>Contrast <b>${fmt(t.contrast)}</b></span>
-      <span>Warmth <b>${t.warmth >= 0 ? "+" : ""}${fmt(t.warmth, 1)}</b></span>
+      <span>Warmth <b>${t.warmth >= 0 ? "warm +" : "cool "}${fmt(t.warmth, 1)}</b></span>
       <span>Saturation <b>${fmt(t.saturation)}</b></span>
-      <span>from <b>${t.count}</b> tiles</span>
-    </div>` : "";
+    </div>` : `<div class="lead">Upload a grid screenshot above and GridFlow will learn the look to match your photos to.</div>`;
 }
 async function uploadGrid(file) {
   if (!file || !file.type.startsWith("image/")) { toast("Drop an image of your grid.", true); return; }
@@ -110,7 +109,7 @@ async function loadQueue() {
       <img src="${item.cover_url}" alt="">
       <div><div>${esc(item.title)}</div><div class="meta">${item.photos} photo${item.photos === 1 ? "" : "s"}
         ${item.processed ? "" : '<span class="warn"> · not processed yet</span>'}</div></div>
-    </li>`).join("") : `<li class="meta" style="cursor:default">No unpublished posts with photos.</li>`;
+    </li>`).join("") : `<li class="placeholder">Add photos to a post to see its place in the queue.</li>`;
   $("#queue").querySelectorAll("li[data-id]").forEach((li) => li.onclick = () => openPost(li.dataset.id));
   const box = $("#preview");
   box.style.setProperty("--tile-ratio", ratioCSS(q.tile_ratio));
@@ -128,11 +127,14 @@ async function loadPosts() {
 function renderPostList() {
   const list = $("#post-list");
   const posts = [...state.posts].sort((a, b) => (a.published - b.published) || (b.created - a.created));
-  list.innerHTML = posts.length ? posts.map((p) => `
+  const statusOf = (p) => p.published ? "posted" : p.flow ? "processed" : "draft";
+  list.innerHTML = posts.length ? posts.map((p) => {
+    const st = statusOf(p);
+    return `
     <li data-id="${p.id}" class="${p.published ? "published" : ""} ${state.current && state.current.id === p.id ? "active" : ""}">
       <div class="title">${esc(p.title)}</div>
-      <div class="meta">${p.photos.length} photo${p.photos.length === 1 ? "" : "s"} · ${p.published ? "published" : p.flow ? "processed" : "draft"}</div>
-    </li>`).join("") : `<li style="cursor:default" class="meta">Create a post, then add photos to it.</li>`;
+      <div class="meta"><span class="dot ${st}"></span>${p.photos.length} photo${p.photos.length === 1 ? "" : "s"} · ${st}</div>
+    </li>`; }).join("") : `<li class="placeholder">No posts yet. Create one above, then add photos.</li>`;
   list.querySelectorAll("li[data-id]").forEach((li) => {
     li.onclick = () => openPost(li.dataset.id);
     // Drop photos or a folder directly onto a post card to add them there.
@@ -164,49 +166,95 @@ function setCurrent(post) {
   if (i >= 0) state.posts[i] = post;
   renderPostList(); renderDetail();
 }
+// A short plain-language summary of how editing changed a photo.
+function changeSummary(orig, edited) {
+  if (!orig || !edited) return "";
+  const bits = [];
+  const db = edited.brightness - orig.brightness;
+  const dw = edited.warmth - orig.warmth;
+  const ds = edited.saturation - orig.saturation;
+  if (db <= -2) bits.push("darker"); else if (db >= 2) bits.push("brighter");
+  if (dw >= 2) bits.push("warmer"); else if (dw <= -2) bits.push("cooler");
+  if (ds <= -2) bits.push("softer"); else if (ds >= 2) bits.push("richer");
+  return bits.length ? `Editing made it <b>${bits.join(" · ")}</b>` : "Already close to your grid";
+}
+
 function renderDetail() {
   const p = state.current; if (!p) return;
-  $("#detail-title").textContent = p.title;
-  $("#publish").textContent = p.published ? "Mark unpublished" : "Mark published";
-  $("#process").disabled = !p.photos.length;
-  $("#export").href = `/api/posts/${p.id}/export`;
-  $("#export").classList.toggle("disabled", !p.photos.length);
-  const pw = p.processed_with;
-  $("#detail-status").textContent = p.published
-    ? "Published. Upload a new grid screenshot so the grid reflects it."
-    : p.flow ? `Processed with strength ${pw.strength}, filter ${pw.filter}, crop ${pw.output_ratio}.`
-    : p.photos.length ? "Not processed yet. Press Process to tone-match and order." : "Add photos to get started.";
-  $("#flow").innerHTML = p.flow && p.flow.steps.length ? `
-    <span>Flow: mean jump <b>${fmt(p.flow.mean_jump, 2)}</b></span>
-    <span>largest jump <b>${fmt(p.flow.max_jump, 2)}</b></span>
-    <span class="hint" style="margin:0">(0 = identical neighbours, 1 = very different)</span>` : "";
-
   const processed = p.photos.some((ph) => ph.edited_url);
-  $("#view-row").classList.toggle("hidden", !processed);
+  const status = p.published ? "posted" : processed ? "processed" : "draft";
+
+  $("#detail-title").textContent = p.title;
+  const badge = $("#detail-badge");
+  badge.className = `badge ${status}`;
+  badge.textContent = status === "posted" ? "Posted" : status === "processed" ? "Edited & ordered" : "Draft";
+
+  $("#publish").textContent = p.published ? "Mark not posted" : "Mark posted";
+  $("#process").disabled = !p.photos.length;
+  $("#process").textContent = processed ? "Re-process" : "Process";
+  $("#export").href = `/api/posts/${p.id}/export`;
+  $("#export").classList.toggle("disabled", !processed);
+
+  $("#detail-status").innerHTML = p.published
+    ? "This post is marked as posted. Upload a fresh grid screenshot so your grid reflects it."
+    : processed
+      ? `Each photo has been toned to your grid and the order below is the smoothest flow. The <b>cover</b> is what lands on your grid. Happy with it? <b>Export</b>, post on Instagram, then <b>Mark posted</b>.`
+      : p.photos.length
+        ? `${p.photos.length} photo${p.photos.length === 1 ? "" : "s"} added. Press <b>Process</b> to tone them to your grid and order them for a smooth flow.`
+        : "Add photos to this post to get started.";
+
+  $("#flow").innerHTML = processed && p.flow && p.flow.steps.length
+    ? `<span>Flow <b>${p.flow.mean_jump < 0.25 ? "smooth" : p.flow.mean_jump < 0.5 ? "ok" : "choppy"}</b></span>`
+    : "";
+
+  $("#editor-bar").classList.toggle("hidden", !processed);
+  $("#photos-empty").classList.toggle("hidden", p.photos.length > 0);
   if (!processed) state.view = "edited";
+  $("#view-seg").querySelectorAll("button").forEach((b) => b.classList.toggle("active", b.dataset.view === state.view));
+
   const byId = Object.fromEntries(p.photos.map((ph) => [ph.id, ph]));
   const order = p.order.filter((id) => byId[id]);
   const steps = p.flow ? p.flow.steps : [];
+  const v = Math.floor(p.updated);
   $("#photos").innerHTML = order.map((id, i) => {
     const ph = byId[id];
-    const url = state.view === "edited" && ph.edited_url ? ph.edited_url + "?v=" + Math.floor(p.updated) : ph.original_url;
+    const editedUrl = ph.edited_url ? ph.edited_url + "?v=" + v : null;
+    const shown = state.view === "edited" && editedUrl ? editedUrl : ph.original_url;
+    const canPeek = !!editedUrl && state.view === "edited";
     const jump = i > 0 && steps[i - 1] != null ? jumpLabel(steps[i - 1]) : null;
-    return `<div class="photo" draggable="true" data-id="${id}">
-      <span class="num ${i === 0 ? "cover" : ""}">${i === 0 ? "cover" : i + 1}</span>
-      ${jump ? `<span class="jump" style="color:${jump[1]}">${jump[0]}</span>` : ""}
-      <img src="${url}" alt="">
-      <button class="remove" title="Remove photo">×</button>
-      <div class="name" title="${esc(ph.name)}">${esc(ph.name)}</div>
+    const isCover = i === 0;
+    return `<div class="photo ${isCover ? "cover" : ""} ${canPeek ? "peekable" : ""}" draggable="true" data-id="${id}">
+      <div class="frame">
+        ${canPeek ? `<img class="under" src="${ph.original_url}" alt="">` : ""}
+        <img class="over" src="${shown}" alt="">
+        ${isCover ? `<span class="cover-tag">★ Cover</span>` : `<span class="num">${i + 1}</span>`}
+        ${jump ? `<span class="jump" style="color:${jump[1]}" title="How different this photo looks from the one before it">${jump[0]}</span>` : ""}
+      </div>
+      <div class="change">${processed ? changeSummary(ph.profile, ph.edited_profile) : "&nbsp;"}</div>
+      <div class="row">
+        ${isCover ? `<span class="mini cover-btn" style="opacity:.6;cursor:default">★ Cover</span>`
+                  : `<button class="mini cover-btn" data-cover="${id}">Make cover</button>`}
+        <button class="mini del" data-del="${id}" title="Remove photo">×</button>
+      </div>
     </div>`;
   }).join("");
   wireDrag();
-  $("#photos").querySelectorAll(".remove").forEach((b) => b.onclick = async (e) => {
+  $("#photos").querySelectorAll("[data-del]").forEach((b) => b.onclick = async (e) => {
     e.stopPropagation();
-    const id = b.closest(".photo").dataset.id;
-    setCurrent(await api(`/api/posts/${p.id}/photos/${id}`, { method: "DELETE" })); loadQueue();
+    setCurrent(await api(`/api/posts/${p.id}/photos/${b.dataset.del}`, { method: "DELETE" })); loadQueue();
   });
+  $("#photos").querySelectorAll("[data-cover]").forEach((b) => b.onclick = (e) => { e.stopPropagation(); makeCover(b.dataset.cover); });
 }
-document.querySelectorAll('input[name=view]').forEach((r) => r.onchange = (e) => { state.view = e.target.value; renderDetail(); });
+
+// Move a photo to the front so it becomes the grid cover.
+async function makeCover(photoId) {
+  const p = state.current; if (!p) return;
+  const order = [photoId, ...p.order.filter((id) => id !== photoId)];
+  try { setCurrent(await api(`/api/posts/${p.id}/order`, json("PUT", { order }))); toast("Cover updated."); loadQueue(); }
+  catch (err) { toast(err.message, true); }
+}
+
+$("#view-seg").querySelectorAll("button").forEach((b) => b.onclick = () => { state.view = b.dataset.view; renderDetail(); });
 
 // Collect dropped files, descending into any dropped folders (recursively).
 // The webkitGetAsEntry handles must be read synchronously during the drop

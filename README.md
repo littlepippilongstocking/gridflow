@@ -60,7 +60,7 @@ Changing settings does not re-edit existing posts. Press *Process* again.
 
 - Colour work is done in CIE L\*a\*b\*. Each image gets a profile: mean and spread of L, a and b, mean chroma, a saturation-weighted hue histogram and a small k-means palette.
 - The target look is a weighted average of the profiles of your most recent tiles.
-- Tone matching is a Reinhard-style statistics transfer in Lab, blended by strength and capped per channel.
+- Tone matching works in Lab and makes three bounded moves: it aligns exposure (lightness) and white balance (colour cast) toward the grid, each capped so nothing is repainted, and it preserves vibrancy — saturation is never reduced, only restored or gently lifted toward the grid. It is deliberately not a full statistics transfer, which would pull every photo toward a dull average.
 - "Distance" between two images combines mean colour, contrast, saturation and a circular earth-mover distance between hue histograms. Similar scenes score low, sea versus autumn scores high.
 - Ordering minimises the sum of distances between neighbours: exhaustive for up to 8 items, nearest-neighbour plus 2-opt beyond that. The post queue scores horizontal neighbours fully and vertical neighbours at 70%.
 - Grid screenshots are sliced by finding the app background colour from the image border, then the thin background-only gap columns between tiles, then the tall runs of non-background rows inside the grid. Status bar text and icons are too short to count as tile rows. If nothing is detected, the image is treated as a cropped grid and split evenly.

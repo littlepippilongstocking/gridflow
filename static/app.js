@@ -64,8 +64,21 @@ function renderGrid() {
   const box = $("#grid-tiles");
   box.style.setProperty("--tile-ratio", ratioCSS(g.tile_ratio));
   box.innerHTML = g.tiles.length
-    ? g.tiles.map((t) => tileHTML(t.url, t.pending ? "pending" : "", "pending")).join("")
+    ? g.tiles.map((t, i) => `<div class="tile ${t.pinned ? "pinned" : ""} ${t.pending ? "pending" : ""}" data-i="${i}" data-label="${t.pending ? "pending" : ""}" title="Click to mark your pinned posts">
+        ${t.pinned ? '<span class="pin">📌</span>' : ""}
+        <img src="${t.url}" loading="lazy" alt=""></div>`).join("")
     : `<div class="empty">No grid yet. Upload a screenshot of your profile grid.</div>`;
+  // Click a tile to set how many leading tiles are pinned (they stay on top).
+  box.querySelectorAll(".tile[data-i]").forEach((el) => el.onclick = () => {
+    const i = parseInt(el.dataset.i, 10);
+    const count = (i + 1 === g.pinned_count) ? i : i + 1;  // click the last pinned one to unpin
+    setPins(count);
+  });
+  $("#pin-hint").innerHTML = g.tiles.length
+    ? (g.pinned_count
+        ? `<b>${g.pinned_count}</b> pinned post${g.pinned_count === 1 ? "" : "s"} kept on top. New posts are placed below them. Click a tile to change.`
+        : "Have pinned posts? Click the last pinned tile (top row) so new posts are placed below them.")
+    : "";
   const t = g.target;
   $("#target").innerHTML = t ? `
     <div class="lead">New photos are matched to this look, taken from your ${t.count} most recent tiles:</div>
@@ -98,6 +111,10 @@ $("#grid-clear").onclick = async () => {
   if (!confirm("Forget the current grid?")) return;
   state.grid = await api("/api/grid", { method: "DELETE" }); renderGrid(); loadQueue();
 };
+async function setPins(count) {
+  try { state.grid = await api("/api/grid/pins", json("PUT", { count })); renderGrid(); loadQueue(); }
+  catch (err) { toast(err.message, true); }
+}
 
 // ------------------------------------------------------------ queue
 async function loadQueue() {
@@ -114,7 +131,9 @@ async function loadQueue() {
   const box = $("#preview");
   box.style.setProperty("--tile-ratio", ratioCSS(q.tile_ratio));
   box.innerHTML = q.preview.length
-    ? q.preview.map((url, i) => tileHTML(url, i < q.new_count ? "new" : "", `post ${q.new_count - i}`)).join("")
+    ? q.preview.map((t) => `<div class="tile ${t.new ? "new" : ""} ${t.pinned ? "pinned" : ""}" data-label="${t.new ? "new" : "pinned"}">
+        ${t.pinned ? '<span class="pin">📌</span>' : ""}
+        <img src="${t.url}" loading="lazy" alt=""></div>`).join("")
     : `<div class="empty">Nothing to preview yet.</div>`;
 }
 function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }

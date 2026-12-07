@@ -81,7 +81,9 @@ def save_settings(update: Dict[str, Any]) -> Dict[str, Any]:
 # ------------------------------------------------------------------ grid
 
 def get_grid() -> Dict[str, Any]:
-    return _read_json(DATA_DIR / "grid" / "state.json", {"tiles": [], "tile_ratio": 0.75, "updated": None})
+    grid = _read_json(DATA_DIR / "grid" / "state.json", {"tiles": [], "tile_ratio": 0.75, "updated": None})
+    grid.setdefault("pinned_count", 0)  # how many leading tiles are pinned (stay on top)
+    return grid
 
 
 def save_grid(state: Dict[str, Any]) -> None:

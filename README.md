@@ -44,6 +44,8 @@ python3 -m venv .venv
 5. Check the **Posting queue** for the suggested order of your unpublished posts, with a preview of the grid once they are all posted.
 6. After you publish, press **Mark published**. The cover is added to the top of the grid as a *pending* tile. Then **upload a fresh screenshot** so the grid reflects what is really there.
 
+> **Pinned posts:** if you keep posts pinned to the top of your profile (Instagram allows up to three), click those tiles in *Your grid* to mark them. GridFlow keeps them on top and places new posts in the row below them.
+
 ## Settings
 
 | Setting | Default | What it does |

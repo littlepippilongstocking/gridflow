@@ -86,11 +86,14 @@ def _grid_payload() -> Dict[str, Any]:
     grid = store.get_grid()
     settings = store.get_settings()
     target = _target_profile(grid, settings)
+    pinned = int(grid.get("pinned_count", 0))
     return {
         "tiles": [{"id": t["id"], "url": f"/files/grid/tiles/{t['id']}.jpg", "profile": t["profile"],
-                   "pending": t.get("pending", False)} for t in grid.get("tiles", [])],
+                   "pending": t.get("pending", False), "pinned": i < pinned}
+                  for i, t in enumerate(grid.get("tiles", []))],
         "tile_ratio": grid.get("tile_ratio", 0.75),
         "updated": grid.get("updated"),
+        "pinned_count": pinned,
         "target": target,
     }
 
@@ -117,14 +120,29 @@ async def api_grid_screenshot(file: UploadFile = File(...)):
         tid = store.new_id("t")
         _save_thumb(t, store.grid_tile_path(tid))
         state_tiles.append({"id": tid, "profile": imaging.analyze(t)})
-    store.save_grid({"tiles": state_tiles, "tile_ratio": ratio})
+    # Keep the pin count across re-uploads (pinned posts stay pinned on Instagram).
+    pinned = min(int(old.get("pinned_count", 0)), len(state_tiles), 3)
+    store.save_grid({"tiles": state_tiles, "tile_ratio": ratio, "pinned_count": pinned})
+    return _grid_payload()
+
+
+class PinsIn(BaseModel):
+    count: int
+
+
+@app.put("/api/grid/pins")
+def api_set_pins(body: PinsIn):
+    """Set how many leading tiles are pinned (0-3). New posts are placed below them."""
+    grid = store.get_grid()
+    grid["pinned_count"] = max(0, min(int(body.count), len(grid.get("tiles", [])), 3))
+    store.save_grid(grid)
     return _grid_payload()
 
 
 @app.delete("/api/grid")
 def api_clear_grid():
     store.clear_grid_tiles()
-    store.save_grid({"tiles": [], "tile_ratio": 0.75})
+    store.save_grid({"tiles": [], "tile_ratio": 0.75, "pinned_count": 0})
     return _grid_payload()
 
 
@@ -263,7 +281,11 @@ def api_process_post(post_id: str):
         ph["edited_profile"] = imaging.analyze(img)
         edited_profiles.append(ph["edited_profile"])
 
-    anchor = grid["tiles"][0]["profile"] if grid.get("tiles") else None
+    # The cover lands in the first unpinned slot, so anchor the flow to that tile.
+    tiles = grid.get("tiles", [])
+    pinned = int(grid.get("pinned_count", 0))
+    anchor_tile = tiles[pinned] if len(tiles) > pinned else (tiles[0] if tiles else None)
+    anchor = anchor_tile["profile"] if anchor_tile else None
     idx = ordering.order_photos(edited_profiles, anchor=anchor)
     post["order"] = [post["photos"][i]["id"] for i in idx]
     post["flow"] = ordering.flow_report(edited_profiles, idx)
@@ -293,7 +315,9 @@ def api_publish_post(post_id: str):
     img = imaging.load_image(str(src))
     img = imaging.crop_to_ratio(img, grid.get("tile_ratio") or 0.75)
     _save_thumb(img, store.grid_tile_path(tid))
-    grid["tiles"].insert(0, {"id": tid, "profile": cover.get("edited_profile") or cover["profile"], "pending": True})
+    # New posts appear right after the pinned tiles, which stay at the top.
+    pinned = min(int(grid.get("pinned_count", 0)), len(grid["tiles"]))
+    grid["tiles"].insert(pinned, {"id": tid, "profile": cover.get("edited_profile") or cover["profile"], "pending": True})
     store.save_grid(grid)
     return _post_payload(post)
 
@@ -307,8 +331,10 @@ def api_unpublish_post(post_id: str):
     post["published_at"] = None
     store.save_post(post)
     grid = store.get_grid()
-    if grid["tiles"] and grid["tiles"][0].get("pending"):
-        t = grid["tiles"].pop(0)
+    pinned = int(grid.get("pinned_count", 0))
+    # Remove the pending tile this post added (it sits just after the pinned block).
+    if len(grid["tiles"]) > pinned and grid["tiles"][pinned].get("pending"):
+        t = grid["tiles"].pop(pinned)
         p = store.grid_tile_path(t["id"])
         if p.exists():
             p.unlink()
@@ -350,8 +376,10 @@ def api_queue():
     for p in posts:
         cover = next(ph for ph in p["photos"] if ph["id"] == p["order"][0])
         covers.append(cover.get("edited_profile") or cover["profile"])
-    grid_profiles = [t["profile"] for t in grid.get("tiles", [])]
-    idx = ordering.order_posts(covers, grid_profiles, columns=int(settings.get("columns", 3)))
+    tiles = grid.get("tiles", [])
+    pinned = min(int(grid.get("pinned_count", 0)), len(tiles))
+    grid_profiles = [t["profile"] for t in tiles]
+    idx = ordering.order_posts(covers, grid_profiles, columns=int(settings.get("columns", 3)), pinned=pinned)
     queue = []
     for n, i in enumerate(idx, start=1):
         p = posts[i]
@@ -360,9 +388,14 @@ def api_queue():
             else f"/files/posts/{p['id']}/thumbs/{cover_id}.jpg"
         queue.append({"position": n, "post_id": p["id"], "title": p["title"], "cover_url": url,
                       "photos": len(p["photos"]), "processed": p.get("flow") is not None})
-    # preview grid: last published first
-    preview = [q["cover_url"] for q in reversed(queue)] + [f"/files/grid/tiles/{t['id']}.jpg" for t in grid.get("tiles", [])]
-    return {"queue": queue, "preview": preview, "new_count": len(queue), "tile_ratio": grid.get("tile_ratio", 0.75)}
+    # preview grid: pinned tiles stay on top, then new posts (last published first), then the rest
+    def tile_url(t):
+        return f"/files/grid/tiles/{t['id']}.jpg"
+    preview = [{"url": tile_url(t), "pinned": True, "new": False} for t in tiles[:pinned]]
+    preview += [{"url": q["cover_url"], "pinned": False, "new": True} for q in reversed(queue)]
+    preview += [{"url": tile_url(t), "pinned": False, "new": False} for t in tiles[pinned:]]
+    return {"queue": queue, "preview": preview, "new_count": len(queue),
+            "pinned_count": pinned, "tile_ratio": grid.get("tile_ratio", 0.75)}
 
 
 # ------------------------------------------------------------------ files & UI

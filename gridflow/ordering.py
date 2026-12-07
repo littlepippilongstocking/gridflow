@@ -94,42 +94,51 @@ def order_photos(profiles: Sequence[Profile], anchor: Optional[Profile] = None) 
 
 
 def _grid_cost(order: Sequence[int], covers: Sequence[Profile], grid: Sequence[Profile], columns: int = 3,
-               m: Optional[np.ndarray] = None) -> float:
+               pinned: int = 0) -> float:
     """Cost of a queue order given the existing grid.
 
-    The resulting grid (newest first) is: [posts in reverse publish order..., existing tiles...].
-    Wait: the post published LAST ends up top-left. We publish order[0] first, so the final
-    grid reads: order[-1], order[-2], ..., order[0], grid[0], grid[1], ...
-    Horizontal neighbours (i, i+1) and vertical neighbours (i, i+columns) should be similar.
+    Pinned posts stay at the very top of the grid, so new posts are inserted right
+    after them. The post published LAST ends up at the first unpinned slot, so the
+    final grid reads:
+        grid[0 .. pinned-1]  (pinned, fixed) , order[-1], ..., order[0] , grid[pinned ..]
+    We score the edges (horizontal i/i+1 and vertical i/i+columns, the latter at 0.7)
+    that touch a newly placed cover, each once.
     """
-    seq: List[Profile] = [covers[i] for i in reversed(order)] + list(grid)
-    n_new = len(order)
+    new = [covers[i] for i in reversed(order)]
+    seq: List[Profile] = list(grid[:pinned]) + new + list(grid[pinned:])
+    start, end = pinned, pinned + len(new)
     cost = 0.0
-    for i in range(len(seq)):
-        if i >= n_new and i - 1 >= n_new and i - columns >= n_new:
-            break  # beyond the region our new posts influence
-        # horizontal neighbour within the same row
+    for i in range(start, end):
+        # right neighbour (next column, same row)
         if (i + 1) % columns != 0 and i + 1 < len(seq):
             cost += distance(seq[i], seq[i + 1])
-        # vertical neighbour
+        # left neighbour only when it is outside the new block (avoid double counting)
+        if i % columns != 0 and i - 1 >= 0 and i - 1 < start:
+            cost += distance(seq[i - 1], seq[i])
+        # down neighbour
         if i + columns < len(seq):
             cost += 0.7 * distance(seq[i], seq[i + columns])
+        # up neighbour only when it is a pinned tile above the new block
+        if i - columns >= 0 and i - columns < start:
+            cost += 0.7 * distance(seq[i - columns], seq[i])
     return cost
 
 
-def order_posts(covers: Sequence[Profile], grid: Sequence[Profile], columns: int = 3) -> List[int]:
+def order_posts(covers: Sequence[Profile], grid: Sequence[Profile], columns: int = 3, pinned: int = 0) -> List[int]:
     """Order unpublished posts so the finished grid flows well.
 
-    Returns indices into `covers`, in the order the posts should be published.
+    `pinned` is how many leading grid tiles are pinned and stay on top; new posts
+    are placed just below them. Returns indices into `covers`, in publish order.
     """
     n = len(covers)
     if n <= 1:
         return list(range(n))
-    cost = lambda o: _grid_cost(o, covers, grid, columns)  # noqa: E731
+    pinned = max(0, min(pinned, len(grid)))
+    cost = lambda o: _grid_cost(o, covers, grid, columns, pinned)  # noqa: E731
     if n <= BRUTE_FORCE_LIMIT:
         return list(min(itertools.permutations(range(n)), key=cost))
     # greedy: next post = closest to the last placed cover, then 2-opt on the grid cost
-    anchor = grid[0] if grid else None
+    anchor = grid[pinned] if len(grid) > pinned else (grid[0] if grid else None)
     order: List[int] = []
     left = set(range(n))
     while left:

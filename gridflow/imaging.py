@@ -39,7 +39,10 @@ _WHITE = np.array([0.95047, 1.0, 1.08883])
 def rgb_to_lab(rgb: np.ndarray) -> np.ndarray:
     """rgb: float array (..., 3) in 0..1 -> lab (..., 3), L in 0..100."""
     lin = _srgb_to_linear(np.asarray(rgb, dtype=np.float64))
-    xyz = lin @ _M_RGB2XYZ.T / _WHITE
+    # Some BLAS backends (e.g. macOS Accelerate) raise spurious FP-flag warnings
+    # from matmul even when the result is exact; silence them locally.
+    with np.errstate(divide="ignore", over="ignore", invalid="ignore"):
+        xyz = lin @ _M_RGB2XYZ.T / _WHITE
     eps, kappa = 216 / 24389, 24389 / 27
     f = np.where(xyz > eps, np.cbrt(xyz), (kappa * xyz + 16) / 116)
     L = 116 * f[..., 1] - 16
@@ -57,7 +60,8 @@ def lab_to_rgb(lab: np.ndarray) -> np.ndarray:
     eps, kappa = 216 / 24389, 24389 / 27
     f = np.stack([fx, fy, fz], axis=-1)
     xyz = np.where(f ** 3 > eps, f ** 3, (116 * f - 16) / kappa) * _WHITE
-    lin = xyz @ _M_XYZ2RGB.T
+    with np.errstate(divide="ignore", over="ignore", invalid="ignore"):
+        lin = xyz @ _M_XYZ2RGB.T
     return _linear_to_srgb(lin)
 
 
@@ -274,7 +278,7 @@ def tone_match(img: Image.Image, target: Optional[Profile], strength: float = 0.
 
     out[..., 0] = np.clip(out[..., 0], 0, 100)
     rgb_out = lab_to_rgb(out)
-    return Image.fromarray((np.clip(rgb_out, 0, 1) * 255 + 0.5).astype(np.uint8), "RGB")
+    return Image.fromarray((np.clip(rgb_out, 0, 1) * 255 + 0.5).astype(np.uint8))
 
 
 # --------------------------------------------------------------------------- cropping

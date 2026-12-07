@@ -64,11 +64,17 @@ def _open_upload(data: bytes) -> Image.Image:
     except Exception as e:  # noqa: BLE001
         raise HTTPException(400, f"Could not read image: {e}")
     from PIL import ImageOps
-    return ImageOps.exif_transpose(img).convert("RGB")
+    icc = img.info.get("icc_profile")       # keep wide-gamut (Display P3) profile
+    img = ImageOps.exif_transpose(img).convert("RGB")
+    if icc:
+        img.info["icc_profile"] = icc
+    return img
 
 
 def _save_thumb(img: Image.Image, path: Path) -> None:
-    imaging.resize_max(img, THUMB_SIDE).save(path, "JPEG", quality=85)
+    small = imaging.resize_max(img, THUMB_SIDE)
+    icc = img.info.get("icc_profile")       # carry the colour profile so thumbs aren't duller
+    small.save(path, "JPEG", quality=85, icc_profile=icc) if icc else small.save(path, "JPEG", quality=85)
 
 
 # ------------------------------------------------------------------ settings
@@ -318,11 +324,15 @@ def api_process_post(post_id: str):
     edited_profiles: List[imaging.Profile] = []
     for ph in post["photos"]:
         img = imaging.load_image(str(store.original_path(post_id, ph["id"], ph["ext"])))
+        icc = img.info.get("icc_profile")   # Display P3 etc. — tone_match returns a fresh image, so re-embed it
         img = imaging.crop_to_ratio(img, ratio)
         img = imaging.resize_max(img, int(settings["max_side"]))
         img = imaging.tone_match(img, target, strength=float(settings["strength"]),
                                  filter_name=settings["filter"], match_contrast=bool(settings["match_contrast"]))
-        img.save(store.edited_path(post_id, ph["id"]), "JPEG", quality=92, subsampling=0)
+        save_kw = {"quality": 92, "subsampling": 0}
+        if icc:
+            save_kw["icc_profile"] = icc
+        img.save(store.edited_path(post_id, ph["id"]), "JPEG", **save_kw)
         ph["edited_profile"] = imaging.analyze(img)
         edited_profiles.append(ph["edited_profile"])
 

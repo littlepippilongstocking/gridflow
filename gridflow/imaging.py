@@ -69,8 +69,11 @@ def lab_to_rgb(lab: np.ndarray) -> np.ndarray:
 
 def load_image(path: str) -> Image.Image:
     img = Image.open(path)
-    img = ImageOps.exif_transpose(img)
-    return img.convert("RGB")
+    icc = img.info.get("icc_profile")      # e.g. Display P3 on iPhone photos — keep it
+    img = ImageOps.exif_transpose(img).convert("RGB")
+    if icc:
+        img.info["icc_profile"] = icc
+    return img
 
 
 def thumbnail_array(img: Image.Image, size: int = ANALYSIS_SIZE) -> np.ndarray:

@@ -1,0 +1,81 @@
+# GridFlow
+
+A small local app that helps you keep an Instagram grid cohesive.
+
+You create posts, drop photos into them, and GridFlow:
+
+1. **Tone-matches** every photo to the look of your current grid (brightness, contrast, warmth, tint and saturation). It never adds, removes or retouches content: it is a global colour adjustment, like a gentle preset built from your own grid.
+2. **Orders the photos inside a post** for a smooth visual flow, so the carousel drifts gradually from one mood to the next (sea, sea, coast, forest, autumn) instead of jumping around. The first photo is the cover that lands on the grid, so it is chosen to sit well next to your most recent tile.
+3. **Orders your unpublished posts** so that, once they are all published, the grid reads well both across rows and down columns.
+
+Everything runs offline on your machine with simple colour statistics. No AI service, no account, no uploads anywhere.
+
+Your photos, grid screenshots and posts live in a local `data/` folder that is ignored by git, so this repository only ever contains code.
+
+## Requirements
+
+- Python 3.9 or newer
+- macOS, Linux or Windows (with a bash shell for `run.sh`, or run the uvicorn command below directly)
+
+## Run it
+
+```bash
+git clone https://github.com/littlepippilongstocking/gridflow.git
+cd gridflow
+./run.sh
+```
+
+Then open <http://127.0.0.1:8765>. The first run creates a virtual environment and installs the dependencies.
+
+Without the script:
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+.venv/bin/uvicorn gridflow.server:app --port 8765
+```
+
+## Workflow
+
+1. **Upload a grid screenshot.** Take a screenshot of your profile and crop it to the grid area only: three columns of tiles, newest post top-left. A partial last row is fine. GridFlow slices it into tiles and computes the "target look" (palette and tone stats shown under the grid).
+2. **Create a post** and **add photos** to it.
+3. Press **Process**. Each photo is cropped (4:5 by default), tone-matched toward the target look, and the photos are ordered for smooth flow. Toggle *Edited / Original* to compare. Drag photos to override the order; the flow score updates.
+4. **Export zip** gives you the edited photos numbered in posting order, ready to upload to Instagram from your phone or desktop.
+5. Check the **Posting queue** for the suggested order of your unpublished posts, with a preview of the grid once they are all posted.
+6. After you publish, press **Mark published**. The cover is added to the top of the grid as a *pending* tile. Then **upload a fresh screenshot** so the grid reflects what is really there.
+
+## Settings
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| Match strength | 0.6 | 0 leaves photos untouched, 1 adopts the grid's tone fully. Shifts are capped so a blue sea gets warmer but never turns brown. |
+| Filter | none | Optional creative look applied after matching: warm, cool, faded, vivid, moody, mono. |
+| Output crop | 4:5 | Crop for exported photos: 4:5, 1:1, 3:4 or original. |
+| Match contrast | on | Also pulls contrast and colour spread toward the grid, gently. |
+| Grid window | 9 | How many recent tiles define the target look. Newer tiles weigh slightly more. |
+
+Changing settings does not re-edit existing posts. Press *Process* again.
+
+## How it works
+
+- Colour work is done in CIE L\*a\*b\*. Each image gets a profile: mean and spread of L, a and b, mean chroma, a saturation-weighted hue histogram and a small k-means palette.
+- The target look is a weighted average of the profiles of your most recent tiles.
+- Tone matching is a Reinhard-style statistics transfer in Lab, blended by strength and capped per channel.
+- "Distance" between two images combines mean colour, contrast, saturation and a circular earth-mover distance between hue histograms. Similar scenes score low, sea versus autumn scores high.
+- Ordering minimises the sum of distances between neighbours: exhaustive for up to 8 items, nearest-neighbour plus 2-opt beyond that. The post queue scores horizontal neighbours fully and vertical neighbours at 70%.
+- Grid screenshots are sliced by detecting the thin uniform gap lines between tiles, falling back to an even split if none are found.
+
+## Data layout
+
+```
+data/
+  settings.json
+  grid/state.json, grid/tiles/, grid/screenshots/
+  posts/<id>/meta.json, originals/, edited/, thumbs/
+```
+
+Delete `data/` to start from scratch. Set `GRIDFLOW_DATA=/some/path` to keep it elsewhere.
+
+## Licence
+
+MIT

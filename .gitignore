@@ -1,0 +1,12 @@
+# Your photos, grid screenshots and posts never go in the repo
+data/
+*.zip
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# OS / editor
+.DS_Store
+.claude/

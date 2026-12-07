@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GridFlow</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>GridFlow</h1>
+  <p class="tagline">Tone-match photos to your grid and order them for a smooth flow.</p>
+  <button id="settings-toggle" class="ghost">Settings</button>
+</header>
+
+<section id="settings" class="panel hidden">
+  <h2>Settings</h2>
+  <div class="settings-grid">
+    <label>Match strength <span id="strength-val"></span>
+      <input type="range" id="strength" min="0" max="1" step="0.05">
+      <small>0 keeps photos untouched, 1 fully adopts the grid's tone.</small>
+    </label>
+    <label>Filter
+      <select id="filter"></select>
+      <small>Optional creative look applied after matching.</small>
+    </label>
+    <label>Output crop
+      <select id="ratio"></select>
+      <small>4:5 is Instagram's tallest post format.</small>
+    </label>
+    <label class="check"><input type="checkbox" id="match-contrast"> Also match contrast and colour spread</label>
+    <label>Grid window
+      <input type="number" id="grid-window" min="1" max="60">
+      <small>How many recent tiles define the target look.</small>
+    </label>
+  </div>
+  <p class="hint">Changing settings does not re-edit posts. Press <em>Process</em> on a post again to apply them.</p>
+</section>
+
+<main>
+  <section class="panel" id="grid-panel">
+    <div class="panel-head">
+      <h2>Your grid</h2>
+      <div class="actions">
+        <label class="btn">Upload grid screenshot<input type="file" id="grid-file" accept="image/*" hidden></label>
+        <button id="grid-clear" class="ghost danger">Clear</button>
+      </div>
+    </div>
+    <p class="hint">Screenshot your profile and crop it to the grid area only, 3 columns wide. Newest post top-left. Upload a fresh one after every post you publish.</p>
+    <div id="grid-tiles" class="tiles"></div>
+    <div id="target" class="target"></div>
+  </section>
+
+  <section class="panel" id="queue-panel">
+    <div class="panel-head"><h2>Posting queue</h2></div>
+    <p class="hint">Suggested order to publish your unpublished posts so the grid flows. The preview shows how the grid will look once they are all posted.</p>
+    <ol id="queue" class="queue"></ol>
+    <h3>Grid preview</h3>
+    <div id="preview" class="tiles"></div>
+  </section>
+
+  <section class="panel" id="posts-panel">
+    <div class="panel-head">
+      <h2>Posts</h2>
+      <form id="new-post" class="inline">
+        <input type="text" id="new-title" placeholder="New post title" required>
+        <button type="submit">Create</button>
+      </form>
+    </div>
+    <ul id="post-list" class="post-list"></ul>
+  </section>
+
+  <section class="panel hidden" id="detail-panel">
+    <div class="panel-head">
+      <h2 id="detail-title" contenteditable="true" spellcheck="false"></h2>
+      <div class="actions">
+        <label class="btn">Add photos<input type="file" id="photo-files" accept="image/*" multiple hidden></label>
+        <button id="process">Process</button>
+        <a id="export" class="btn ghost" download>Export zip</a>
+        <button id="publish" class="ghost">Mark published</button>
+        <button id="delete-post" class="ghost danger">Delete</button>
+      </div>
+    </div>
+    <div id="detail-status" class="status"></div>
+    <div id="flow" class="flow"></div>
+    <div class="toggle-row">
+      <label><input type="radio" name="view" value="edited" checked> Edited</label>
+      <label><input type="radio" name="view" value="original"> Original</label>
+      <span class="hint">Drag photos to reorder manually. First photo is the cover shown on the grid.</span>
+    </div>
+    <div id="photos" class="photos"></div>
+  </section>
+</main>
+
+<div id="toast" class="toast hidden"></div>
+<script src="app.js"></script>
+</body>
+</html>

@@ -169,3 +169,56 @@ form.inline { display: flex; gap: 8px; }
 .toast { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%); background: var(--panel-3); color: var(--text); padding: 11px 18px; border-radius: 10px; box-shadow: 0 8px 28px rgba(0,0,0,.55); font-size: 14px; z-index: 50; }
 .toast.error { color: var(--danger); }
 .busy { opacity: .55; pointer-events: none; }
+
+/* ---------- lightbox: original vs edited, large ---------- */
+body.lb-open { overflow: hidden; }
+.lightbox {
+  position: fixed; inset: 0; z-index: 100;
+  background: rgba(6, 8, 12, 0.92);
+  display: flex; align-items: center; justify-content: center;
+  padding: 56px 64px 72px;
+}
+.lightbox.hidden { display: none; }
+.lb-stage {
+  display: flex; gap: 20px; align-items: stretch; justify-content: center;
+  width: 100%; height: 100%;
+}
+.lb-panel {
+  margin: 0; flex: 1 1 0; min-width: 0;
+  display: flex; flex-direction: column; align-items: center; gap: 10px;
+}
+.lb-panel img {
+  flex: 1; min-height: 0; max-width: 100%;
+  object-fit: contain; border-radius: 10px;
+  background: #000; box-shadow: 0 10px 40px rgba(0,0,0,.5);
+}
+.lb-panel figcaption {
+  flex: none; color: var(--text); font-size: 13px; font-weight: 600; letter-spacing: .4px;
+  text-transform: uppercase; opacity: .85;
+}
+.lb-panel.empty { justify-content: center; }
+.lb-panel.empty .lb-note {
+  flex: 1; display: flex; flex-direction: column; justify-content: center; text-align: center;
+  color: var(--muted); border: 1px dashed var(--line); border-radius: 10px; padding: 24px; width: 100%;
+}
+.lb-caption {
+  position: absolute; left: 0; right: 0; bottom: 20px; text-align: center;
+  color: var(--text); font-size: 14px;
+}
+.lb-caption .lb-count { color: var(--muted); margin-left: 8px; }
+.lb-close, .lb-nav {
+  position: absolute; z-index: 1; cursor: pointer;
+  background: rgba(255,255,255,.08); color: var(--text); border: 1px solid var(--line);
+  border-radius: 50%; display: grid; place-items: center; line-height: 1;
+}
+.lb-close { top: 16px; right: 18px; width: 40px; height: 40px; font-size: 24px; }
+.lb-nav { top: 50%; transform: translateY(-50%); width: 48px; height: 48px; font-size: 30px; }
+.lb-prev { left: 14px; }
+.lb-next { right: 14px; }
+.lb-close:hover, .lb-nav:hover { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.lb-nav.hidden { display: none; }
+@media (max-width: 760px) {
+  .lightbox { padding: 52px 12px 64px; }
+  .lb-stage { flex-direction: column; gap: 12px; }
+  .lb-nav { top: auto; bottom: 46px; transform: none; }
+}

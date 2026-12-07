@@ -257,6 +257,18 @@ function renderDetail() {
       </div>
     </div>`;
   }).join("");
+  // Snapshot what the lightbox shows: original + edited (if processed) per photo, in order.
+  state.lb = order.map((id, i) => {
+    const ph = byId[id];
+    return { orig: ph.original_url, edited: ph.edited_url ? ph.edited_url + "?v=" + v : null,
+             label: i === 0 ? "★ Cover" : "Photo " + (i + 1), name: ph.name || "" };
+  });
+  // Click a photo (not its buttons) to open the before/after view.
+  $("#photos").querySelectorAll(".photo .frame").forEach((fr, i) => {
+    fr.style.cursor = "zoom-in";
+    fr.title = "Click to see the original and edited side by side";
+    fr.onclick = () => openLightbox(i);
+  });
   wireDrag();
   $("#photos").querySelectorAll("[data-del]").forEach((b) => b.onclick = async (e) => {
     e.stopPropagation();
@@ -274,6 +286,50 @@ async function makeCover(photoId) {
 }
 
 $("#view-seg").querySelectorAll("button").forEach((b) => b.onclick = () => { state.view = b.dataset.view; renderDetail(); });
+
+// ------------------------------------------------------------ lightbox (before/after)
+function renderLightbox() {
+  const list = state.lb || [];
+  const ph = list[state.lbIndex];
+  if (!ph) return;
+  const panel = (src, tag) => `<figure class="lb-panel"><img src="${src}" alt=""><figcaption>${tag}</figcaption></figure>`;
+  $("#lb-stage").innerHTML = ph.edited
+    ? panel(ph.orig, "Original") + panel(ph.edited, "Edited")
+    : `${panel(ph.orig, "Original")}<figure class="lb-panel empty"><div class="lb-note">Not processed yet.<br>Press <b>Process</b> to tone this photo to your grid.</div><figcaption>Edited</figcaption></figure>`;
+  $("#lb-caption").innerHTML = `<b>${esc(ph.label)}</b>${ph.name ? " · " + esc(ph.name) : ""} <span class="lb-count">${state.lbIndex + 1} / ${list.length}</span>`;
+  const multi = list.length > 1;
+  $("#lb-prev").classList.toggle("hidden", !multi);
+  $("#lb-next").classList.toggle("hidden", !multi);
+}
+function openLightbox(i) {
+  if (!state.lb || !state.lb.length) return;
+  state.lbIndex = i;
+  const lb = $("#lightbox");
+  lb.classList.remove("hidden"); lb.setAttribute("aria-hidden", "false");
+  document.body.classList.add("lb-open");
+  renderLightbox();
+}
+function closeLightbox() {
+  const lb = $("#lightbox");
+  lb.classList.add("hidden"); lb.setAttribute("aria-hidden", "true");
+  document.body.classList.remove("lb-open");
+}
+function stepLightbox(d) {
+  const n = (state.lb || []).length; if (!n) return;
+  state.lbIndex = (state.lbIndex + d + n) % n;
+  renderLightbox();
+}
+$("#lb-close").onclick = closeLightbox;
+$("#lb-prev").onclick = () => stepLightbox(-1);
+$("#lb-next").onclick = () => stepLightbox(1);
+// Click the dim backdrop (but not the images/buttons) to close.
+$("#lightbox").onclick = (e) => { if (e.target.id === "lightbox" || e.target.id === "lb-stage") closeLightbox(); };
+document.addEventListener("keydown", (e) => {
+  if ($("#lightbox").classList.contains("hidden")) return;
+  if (e.key === "Escape") closeLightbox();
+  else if (e.key === "ArrowLeft") stepLightbox(-1);
+  else if (e.key === "ArrowRight") stepLightbox(1);
+});
 
 // Collect dropped files, descending into any dropped folders (recursively).
 // The webkitGetAsEntry handles must be read synchronously during the drop

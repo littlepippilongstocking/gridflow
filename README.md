@@ -37,9 +37,9 @@ python3 -m venv .venv
 
 ## Workflow
 
-1. **Upload a grid screenshot.** Take a screenshot of your profile and crop it to the grid area only: three columns of tiles, newest post top-left. A partial last row is fine. GridFlow slices it into tiles and computes the "target look" (palette and tone stats shown under the grid).
+1. **Upload a grid screenshot.** Take a screenshot of your profile page on your phone and upload it as is. GridFlow finds the grid (status bar, header and tab bar are ignored), slices it into tiles and computes the "target look" (palette and tone stats shown under the grid). A screenshot already cropped to the grid works too.
 2. **Create a post** and **add photos** to it.
-3. Press **Process**. Each photo is cropped (4:5 by default), tone-matched toward the target look, and the photos are ordered for smooth flow. Toggle *Edited / Original* to compare. Drag photos to override the order; the flow score updates.
+3. Press **Process**. Each photo is cropped (4:5 by default), tone-matched toward the target look, and the photos are ordered for smooth flow. Use *Show: After matching / Before* to compare with what you uploaded. Drag photos to override the order; the flow score updates.
 4. **Export zip** gives you the edited photos numbered in posting order, ready to upload to Instagram from your phone or desktop.
 5. Check the **Posting queue** for the suggested order of your unpublished posts, with a preview of the grid once they are all posted.
 6. After you publish, press **Mark published**. The cover is added to the top of the grid as a *pending* tile. Then **upload a fresh screenshot** so the grid reflects what is really there.
@@ -63,7 +63,7 @@ Changing settings does not re-edit existing posts. Press *Process* again.
 - Tone matching is a Reinhard-style statistics transfer in Lab, blended by strength and capped per channel.
 - "Distance" between two images combines mean colour, contrast, saturation and a circular earth-mover distance between hue histograms. Similar scenes score low, sea versus autumn scores high.
 - Ordering minimises the sum of distances between neighbours: exhaustive for up to 8 items, nearest-neighbour plus 2-opt beyond that. The post queue scores horizontal neighbours fully and vertical neighbours at 70%.
-- Grid screenshots are sliced by detecting the thin uniform gap lines between tiles, falling back to an even split if none are found.
+- Grid screenshots are sliced by finding the app background colour from the image border, then the thin background-only gap columns between tiles, then the tall runs of non-background rows inside the grid. Status bar text and icons are too short to count as tile rows. If nothing is detected, the image is treated as a cropped grid and split evenly.
 
 ## Data layout
 

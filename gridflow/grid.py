@@ -1,8 +1,13 @@
 """Slice a screenshot of an Instagram profile grid into individual tiles.
 
-Expected input: a screenshot cropped to the grid area (3 columns of tiles).
-A little margin, or a partial last row, is fine. Tiles are returned in
+Works on a full phone screenshot (status bar, profile header, tab bar and all)
+or on a screenshot already cropped to the grid. Tiles are returned in
 Instagram order: top-left first (most recent post), reading row by row.
+
+How: the app background (black or white) is found from the image border.
+Tile columns are separated by thin background-only gap columns; tile rows are
+runs of rows that are not background-only. Short non-background runs (status
+bar text, icons) are rejected because they are far shorter than a tile.
 """
 from __future__ import annotations
 
@@ -12,102 +17,132 @@ import numpy as np
 from PIL import Image
 
 COLUMNS = 3
+BG_TOLERANCE = 18        # per-channel distance to count a pixel as background
+MAX_WORK_WIDTH = 1200    # analysis is done on a downscaled copy for speed
 
 
-def _separator_lines(profile: np.ndarray, length: int, min_gap: int = 1, max_gap_frac: float = 0.06) -> List[Tuple[int, int]]:
-    """Find runs of 'flat' lines (gaps between tiles) in a 1-D flatness profile.
+def _background_colour(rgb: np.ndarray) -> np.ndarray:
+    """Most common colour along the image border, quantised to 8 levels."""
+    h, w, _ = rgb.shape
+    border = np.concatenate([rgb[0], rgb[-1], rgb[:, 0], rgb[:, -1]], axis=0)
+    q = (border // 32).astype(np.int64)
+    keys = q[:, 0] * 64 + q[:, 1] * 8 + q[:, 2]
+    best = np.bincount(keys).argmax()
+    sel = border[keys == best]
+    return sel.mean(axis=0)
 
-    profile: per-line standard deviation (low = uniform line = likely a gap).
-    Returns [(start, end)] runs that are thin enough to be gaps, not tiles.
-    """
-    thresh = max(2.0, float(np.percentile(profile, 15)) * 1.5)
-    flat = profile < thresh
-    runs: List[Tuple[int, int]] = []
+
+def _runs(mask: np.ndarray) -> List[Tuple[int, int]]:
+    """[(start, end)] of consecutive True entries, end exclusive."""
+    out: List[Tuple[int, int]] = []
+    n = len(mask)
     i = 0
-    n = len(flat)
     while i < n:
-        if flat[i]:
+        if mask[i]:
             j = i
-            while j < n and flat[j]:
+            while j < n and mask[j]:
                 j += 1
-            if (j - i) >= min_gap and (j - i) <= max(2, int(length * max_gap_frac)):
-                runs.append((i, j))
+            out.append((i, j))
             i = j
         else:
             i += 1
-    return runs
+    return out
 
 
-def _cuts_from_runs(runs: List[Tuple[int, int]], length: int) -> List[int]:
-    """Turn gap runs into cut positions (gap centres), always including 0 and length."""
-    cuts = [0]
-    for s, e in runs:
-        c = (s + e) // 2
-        if c - cuts[-1] > 8:  # ignore gaps right at the edge or duplicates
-            cuts.append(c)
-    if length - cuts[-1] > 8:
-        cuts.append(length)
-    return cuts
-
-
-def _regular(cuts: List[int], tol: float = 0.12) -> bool:
-    """True if the segments between cuts are roughly equal (ignoring a short last one)."""
-    if len(cuts) < 3:
-        return False
-    segs = np.diff(cuts).astype(float)
-    body = segs[:-1] if len(segs) > 2 else segs
-    med = np.median(body)
-    return bool(np.all(np.abs(body - med) / med < tol))
-
-
-def slice_grid(img: Image.Image, columns: int = COLUMNS, ratio_hint: Optional[float] = None) -> Tuple[List[Image.Image], float]:
-    """Return (tiles, tile_ratio) where tile_ratio = width / height of a tile.
-
-    Strategy: detect thin uniform gap lines between tiles. If that fails,
-    fall back to an even split using columns and ratio_hint (default 3:4).
-    """
-    rgb = np.asarray(img.convert("RGB"), dtype=np.float32)
+def detect_layout(rgb: np.ndarray, columns: int = COLUMNS) -> Optional[Tuple[List[Tuple[int, int]], List[Tuple[int, int]]]]:
+    """Return (column spans, row spans) of tiles in pixel coords, or None if not found."""
     h, w, _ = rgb.shape
+    bg = _background_colour(rgb)
+    is_bg = (np.abs(rgb - bg) <= BG_TOLERANCE).all(axis=2)   # (h, w) bool
 
-    # Column cuts: std of each column across its height, averaged over channels
-    col_profile = rgb.std(axis=0).mean(axis=1)
-    row_profile = rgb.std(axis=1).mean(axis=1)
+    # --- columns: fraction of background pixels in each column over the full height
+    col_bg = is_bg.mean(axis=0)
+    sep_cols = _runs(col_bg > 0.90)
+    # gaps are thin; image margins may be thick (keep them too, they bound the grid)
+    tile_cols = _runs(~(col_bg > 0.90))
+    tile_cols = [(s, e) for s, e in tile_cols if (e - s) > w * 0.15]
+    if len(tile_cols) != columns:
+        return None
+    widths = [e - s for s, e in tile_cols]
+    if max(widths) - min(widths) > 0.08 * max(widths):
+        return None
+    tile_w = float(np.median(widths))
+    x0, x1 = tile_cols[0][0], tile_cols[-1][1]
 
-    col_cuts = _cuts_from_runs(_separator_lines(col_profile, w), w)
-    row_cuts = _cuts_from_runs(_separator_lines(row_profile, h), h)
-
-    if not (len(col_cuts) - 1 == columns and _regular(col_cuts)):
-        # even split of width
-        col_cuts = [int(round(i * w / columns)) for i in range(columns + 1)]
-    tile_w = (col_cuts[-1] - col_cuts[0]) / columns
-
-    rows_ok = len(row_cuts) >= 2 and _regular(row_cuts) if len(row_cuts) > 2 else False
-    if rows_ok:
-        tile_h = float(np.median(np.diff(row_cuts)[:-1] if len(row_cuts) > 2 else np.diff(row_cuts)))
-    else:
-        ratio = ratio_hint or 0.75
-        tile_h = tile_w / ratio
-        n_rows = max(1, int(round(h / tile_h)))
-        # If the last row is clearly partial, drop it below.
-        row_cuts = [int(round(i * tile_h)) for i in range(n_rows + 1)]
-        row_cuts[-1] = min(row_cuts[-1], h)
-
-    tiles: List[Image.Image] = []
-    for r in range(len(row_cuts) - 1):
-        top, bottom = row_cuts[r], row_cuts[r + 1]
-        if (bottom - top) < 0.6 * tile_h:  # partial last row: skip
-            continue
-        for c in range(len(col_cuts) - 1):
-            left, right = col_cuts[c], col_cuts[c + 1]
-            # trim a few pixels so the gap lines never leak into the tile
-            pad = max(1, int(min(right - left, bottom - top) * 0.01))
-            tile = img.crop((left + pad, top + pad, right - pad, bottom - pad))
-            if _is_blank(tile):
-                continue
-            tiles.append(tile)
-    return tiles, float(tile_w / tile_h)
+    # --- rows: within the grid's x-range, background fraction per row
+    row_bg = is_bg[:, x0:x1].mean(axis=1)
+    content_rows = _runs(row_bg < 0.97)
+    # a tile row is tall: at least half a tile width; icons and text are much shorter
+    tile_rows = [(s, e) for s, e in content_rows if (e - s) >= 0.5 * tile_w]
+    if not tile_rows:
+        return None
+    heights = [e - s for s, e in tile_rows]
+    tile_h = float(np.median(heights[:-1])) if len(heights) > 1 else float(heights[0])
+    # the last row may be cut off by the tab bar: keep it only if it is nearly full height
+    tile_rows = [(s, e) for s, e in tile_rows if (e - s) >= 0.85 * tile_h]
+    # rows must be plausibly tile shaped (between 1:1 and 3:4, with slack)
+    ratio = tile_w / tile_h
+    if not (0.6 <= ratio <= 1.4):
+        return None
+    _ = sep_cols
+    return tile_cols, tile_rows
 
 
 def _is_blank(tile: Image.Image) -> bool:
-    arr = np.asarray(tile.convert("L"), dtype=np.float32)
-    return float(arr.std()) < 3.0
+    """An empty grid slot: nearly every pixel is one flat colour (a scrollbar line may cross it)."""
+    small = tile.copy()
+    small.thumbnail((64, 64))
+    arr = np.asarray(small.convert("RGB"), dtype=np.float32).reshape(-1, 3)
+    centre = np.median(arr, axis=0)
+    near = (np.abs(arr - centre) <= BG_TOLERANCE).all(axis=1).mean()
+    return bool(near > 0.95)
+
+
+def _even_split(img: Image.Image, columns: int, ratio_hint: Optional[float]) -> Tuple[List[Image.Image], float]:
+    """Fallback for a screenshot already cropped to the grid with no detectable gaps."""
+    w, h = img.size
+    ratio = ratio_hint or 0.75
+    tile_w = w / columns
+    tile_h = tile_w / ratio
+    n_rows = max(1, int(h / tile_h + 0.15))
+    tiles: List[Image.Image] = []
+    for r in range(n_rows):
+        top = int(round(r * tile_h))
+        bottom = min(h, int(round((r + 1) * tile_h)))
+        if bottom - top < 0.85 * tile_h:
+            break
+        for c in range(columns):
+            tile = img.crop((int(round(c * tile_w)), top, int(round((c + 1) * tile_w)), bottom))
+            if not _is_blank(tile):
+                tiles.append(tile)
+    return tiles, float(tile_w / tile_h)
+
+
+def slice_grid(img: Image.Image, columns: int = COLUMNS, ratio_hint: Optional[float] = None) -> Tuple[List[Image.Image], float]:
+    """Return (tiles, tile_ratio) where tile_ratio = width / height of a tile."""
+    img = img.convert("RGB")
+    w, h = img.size
+    scale = 1.0
+    work = img
+    if w > MAX_WORK_WIDTH:
+        scale = MAX_WORK_WIDTH / w
+        work = img.resize((MAX_WORK_WIDTH, int(round(h * scale))), Image.BILINEAR)
+    rgb = np.asarray(work, dtype=np.float32)
+
+    layout = detect_layout(rgb, columns)
+    if layout is None:
+        return _even_split(img, columns, ratio_hint)
+
+    tile_cols, tile_rows = layout
+    tiles: List[Image.Image] = []
+    tile_w = float(np.median([e - s for s, e in tile_cols]))
+    tile_h = float(np.median([e - s for s, e in tile_rows]))
+    for (top, bottom) in tile_rows:
+        for (left, right) in tile_cols:
+            # trim a hair so gap lines never leak in, then map back to full resolution
+            pad = max(1, int(min(right - left, bottom - top) * 0.01))
+            box = tuple(int(round(v / scale)) for v in (left + pad, top + pad, right - pad, bottom - pad))
+            tile = img.crop(box)
+            if not _is_blank(tile):
+                tiles.append(tile)
+    return tiles, float(tile_w / tile_h)

@@ -132,7 +132,9 @@ $("#new-post").onsubmit = async (e) => {
   const title = $("#new-title").value.trim(); if (!title) return;
   const post = await api("/api/posts", json("POST", { title }));
   $("#new-title").value = "";
-  await loadPosts(); openPost(post.id);
+  await loadPosts(); await openPost(post.id);
+  // Go straight to picking photos for the new post.
+  $("#photo-files").click();
 };
 
 async function openPost(id) {
@@ -164,6 +166,9 @@ function renderDetail() {
     <span>largest jump <b>${fmt(p.flow.max_jump, 2)}</b></span>
     <span class="hint" style="margin:0">(0 = identical neighbours, 1 = very different)</span>` : "";
 
+  const processed = p.photos.some((ph) => ph.edited_url);
+  $("#view-row").classList.toggle("hidden", !processed);
+  if (!processed) state.view = "edited";
   const byId = Object.fromEntries(p.photos.map((ph) => [ph.id, ph]));
   const order = p.order.filter((id) => byId[id]);
   const steps = p.flow ? p.flow.steps : [];

@@ -46,7 +46,7 @@
         <button id="grid-clear" class="ghost danger">Clear</button>
       </div>
     </div>
-    <p class="hint">Screenshot your profile and crop it to the grid area only, 3 columns wide. Newest post top-left. Upload a fresh one after every post you publish.</p>
+    <p class="hint">Take a screenshot of your profile page on your phone and upload it as is. GridFlow finds the grid by itself. Upload a fresh one after every post you publish.</p>
     <div id="grid-tiles" class="tiles"></div>
     <div id="target" class="target"></div>
   </section>
@@ -83,11 +83,13 @@
     </div>
     <div id="detail-status" class="status"></div>
     <div id="flow" class="flow"></div>
-    <div class="toggle-row">
-      <label><input type="radio" name="view" value="edited" checked> Edited</label>
-      <label><input type="radio" name="view" value="original"> Original</label>
-      <span class="hint">Drag photos to reorder manually. First photo is the cover shown on the grid.</span>
+    <div class="toggle-row" id="view-row">
+      <span>Show:</span>
+      <label><input type="radio" name="view" value="edited" checked> After matching</label>
+      <label><input type="radio" name="view" value="original"> Before (as uploaded)</label>
+      <span class="hint" style="margin:0">Compare how the photos looked before and after tone-matching to your grid. The exported zip always contains the matched versions.</span>
     </div>
+    <p class="hint">Drag photos to reorder manually. The first photo is the cover that appears on your grid.</p>
     <div id="photos" class="photos"></div>
   </section>
 </main>

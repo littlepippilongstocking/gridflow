@@ -100,7 +100,9 @@ $("#grid-file").onchange = async (e) => { if (e.target.files[0]) await uploadGri
   zone.addEventListener("drop", async (e) => {
     if (!has(e)) return;
     e.preventDefault(); depth = 0; zone.classList.remove("droptarget");
-    if (e.dataTransfer.files[0]) await uploadGrid(e.dataTransfer.files[0]);
+    const files = await collectDropped(e.dataTransfer);
+    if (files.length > 1) { toast("Drop a single grid screenshot here, not a folder.", true); return; }
+    if (files[0]) await uploadGrid(files[0]);
   });
 })();
 $("#grid-clear").onclick = async () => {
@@ -209,6 +211,38 @@ function renderDetail() {
 }
 document.querySelectorAll('input[name=view]').forEach((r) => r.onchange = (e) => { state.view = e.target.value; renderDetail(); });
 
+// Collect dropped files, descending into any dropped folders (recursively).
+// The webkitGetAsEntry handles must be read synchronously during the drop
+// event, before any await, so we snapshot entries and files up front.
+function readEntry(entry) {
+  return new Promise((resolve) => {
+    if (entry.isFile) {
+      entry.file((f) => resolve([f]), () => resolve([]));
+    } else if (entry.isDirectory) {
+      const reader = entry.createReader();
+      const collected = [];
+      const readBatch = () => reader.readEntries(async (batch) => {
+        if (!batch.length) {
+          const nested = await Promise.all(collected.map(readEntry));
+          resolve(nested.flat());
+        } else { collected.push(...batch); readBatch(); } // readEntries returns ~100 at a time
+      }, () => resolve([]));
+      readBatch();
+    } else { resolve([]); }
+  });
+}
+async function collectDropped(dataTransfer) {
+  const files = dataTransfer.files ? [...dataTransfer.files] : [];
+  const entries = dataTransfer.items
+    ? [...dataTransfer.items].filter((it) => it.kind === "file")
+        .map((it) => (it.webkitGetAsEntry ? it.webkitGetAsEntry() : null)).filter(Boolean)
+    : [];
+  if (!entries.length) return files;              // older browsers: plain file list
+  const nested = await Promise.all(entries.map(readEntry));
+  const out = nested.flat();
+  return out.length ? out : files;
+}
+
 async function uploadPhotos(fileList) {
   const files = [...fileList].filter((f) => f.type.startsWith("image/"));
   if (!files.length) { toast("No image files found in what you dropped.", true); return; }
@@ -231,7 +265,8 @@ $("#photo-files").onchange = async (e) => { if (e.target.files.length) await upl
   zone.addEventListener("drop", async (e) => {
     if (!has(e) || !state.current) return;
     e.preventDefault(); depth = 0; zone.classList.remove("droptarget");
-    if (e.dataTransfer.files.length) await uploadPhotos(e.dataTransfer.files);
+    const files = await collectDropped(e.dataTransfer);
+    if (files.length) await uploadPhotos(files);
   });
 })();
 $("#process").onclick = async () => {

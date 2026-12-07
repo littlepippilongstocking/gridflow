@@ -99,16 +99,35 @@ def _is_blank(tile: Image.Image) -> bool:
 
 
 def _even_split(img: Image.Image, columns: int, ratio_hint: Optional[float]) -> Tuple[List[Image.Image], float]:
-    """Fallback for a screenshot already cropped to the grid with no detectable gaps."""
+    """Fallback for a screenshot already cropped to the grid with no detectable gaps.
+
+    The columns are exactly width/columns. For the rows, we estimate the row
+    count from the hint ratio, then divide the height *evenly* by that count so
+    the tiles tile the image with no cumulative drift. If the height does not
+    sit close to a whole number of rows (a partial last row or stray margins),
+    we fall back to fixed-height rows and drop a short trailing row.
+    """
     w, h = img.size
     ratio = ratio_hint or 0.75
     tile_w = w / columns
-    tile_h = tile_w / ratio
-    n_rows = max(1, int(h / tile_h + 0.15))
+    approx_h = tile_w / ratio
+    rows_float = h / approx_h
+    n_rows = max(1, round(rows_float))
+
+    if abs(rows_float - n_rows) <= 0.15:
+        # Clean whole-row crop: divide evenly so every boundary lands exactly.
+        bounds = [int(round(r * h / n_rows)) for r in range(n_rows + 1)]
+        tile_h = h / n_rows
+    else:
+        # Partial row or margins: fixed-height rows, drop a short trailing one.
+        n_rows = max(1, int(rows_float + 0.15))
+        bounds = [int(round(r * approx_h)) for r in range(n_rows + 1)]
+        bounds[-1] = min(bounds[-1], h)
+        tile_h = approx_h
+
     tiles: List[Image.Image] = []
-    for r in range(n_rows):
-        top = int(round(r * tile_h))
-        bottom = min(h, int(round((r + 1) * tile_h)))
+    for r in range(len(bounds) - 1):
+        top, bottom = bounds[r], bounds[r + 1]
         if bottom - top < 0.85 * tile_h:
             break
         for c in range(columns):

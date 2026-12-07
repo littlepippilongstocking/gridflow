@@ -50,7 +50,7 @@ form.inline { display: flex; gap: 8px; }
 .queue .warn { color: var(--danger); font-size: 12px; }
 
 .post-list { list-style: none; padding: 0; margin: 10px 0 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
-.post-list li { background: var(--panel-2); border-radius: 10px; padding: 10px 12px; cursor: pointer; border: 2px solid transparent; }
+.post-list li { position: relative; background: var(--panel-2); border-radius: 10px; padding: 10px 12px; cursor: pointer; border: 2px solid transparent; }
 .post-list li.active { border-color: var(--accent); }
 .post-list li.published { opacity: .6; }
 .post-list .title { font-weight: 600; }

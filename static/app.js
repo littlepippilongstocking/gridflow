@@ -90,21 +90,11 @@ async function uploadGrid(file) {
 $("#grid-file").onchange = async (e) => { if (e.target.files[0]) await uploadGrid(e.target.files[0]); e.target.value = ""; };
 
 // Drag a grid screenshot straight from Photos or Finder onto the grid panel.
-(function wireGridDrop() {
-  const zone = $("#grid-panel");
-  let depth = 0;
-  const has = (e) => e.dataTransfer && [...e.dataTransfer.types].includes("Files");
-  zone.addEventListener("dragenter", (e) => { if (!has(e)) return; e.preventDefault(); depth++; zone.classList.add("droptarget"); });
-  zone.addEventListener("dragover", (e) => { if (!has(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = "copy"; });
-  zone.addEventListener("dragleave", () => { if (--depth <= 0) { depth = 0; zone.classList.remove("droptarget"); } });
-  zone.addEventListener("drop", async (e) => {
-    if (!has(e)) return;
-    e.preventDefault(); depth = 0; zone.classList.remove("droptarget");
-    const files = await collectDropped(e.dataTransfer);
-    if (files.length > 1) { toast("Drop a single grid screenshot here, not a folder.", true); return; }
-    if (files[0]) await uploadGrid(files[0]);
-  });
-})();
+wireFileDrop($("#grid-panel"), async (e) => {
+  const { files } = await collectDropped(e.dataTransfer);
+  if (files.length > 1) { toast("Drop a single grid screenshot here, not a folder.", true); return; }
+  if (files[0]) await uploadGrid(files[0]);
+});
 $("#grid-clear").onclick = async () => {
   if (!confirm("Forget the current grid?")) return;
   state.grid = await api("/api/grid", { method: "DELETE" }); renderGrid(); loadQueue();
@@ -143,7 +133,14 @@ function renderPostList() {
       <div class="title">${esc(p.title)}</div>
       <div class="meta">${p.photos.length} photo${p.photos.length === 1 ? "" : "s"} · ${p.published ? "published" : p.flow ? "processed" : "draft"}</div>
     </li>`).join("") : `<li style="cursor:default" class="meta">Create a post, then add photos to it.</li>`;
-  list.querySelectorAll("li[data-id]").forEach((li) => li.onclick = () => openPost(li.dataset.id));
+  list.querySelectorAll("li[data-id]").forEach((li) => {
+    li.onclick = () => openPost(li.dataset.id);
+    // Drop photos or a folder directly onto a post card to add them there.
+    wireFileDrop(li, async (e) => {
+      const { files } = await collectDropped(e.dataTransfer);
+      if (files.length) await uploadPhotos(files, li.dataset.id);
+    }, { stop: true });
+  });
 }
 $("#new-post").onsubmit = async (e) => {
   e.preventDefault();
@@ -231,44 +228,79 @@ function readEntry(entry) {
     } else { resolve([]); }
   });
 }
+// Returns { files, folderName }. Must read the webkitGetAsEntry handles
+// synchronously during the drop event (done before the first await below).
 async function collectDropped(dataTransfer) {
-  const files = dataTransfer.files ? [...dataTransfer.files] : [];
+  const plain = dataTransfer.files ? [...dataTransfer.files] : [];
   const entries = dataTransfer.items
     ? [...dataTransfer.items].filter((it) => it.kind === "file")
         .map((it) => (it.webkitGetAsEntry ? it.webkitGetAsEntry() : null)).filter(Boolean)
     : [];
-  if (!entries.length) return files;              // older browsers: plain file list
+  const folderName = (entries.find((e) => e && e.isDirectory) || {}).name || null;
+  if (!entries.length) return { files: plain, folderName: null };  // older browsers
   const nested = await Promise.all(entries.map(readEntry));
   const out = nested.flat();
-  return out.length ? out : files;
+  return { files: out.length ? out : plain, folderName };
 }
 
-async function uploadPhotos(fileList) {
+async function uploadPhotos(fileList, postId) {
+  postId = postId || (state.current && state.current.id);
+  if (!postId) { toast("Open or create a post first.", true); return; }
   const files = [...fileList].filter((f) => f.type.startsWith("image/"));
   if (!files.length) { toast("No image files found in what you dropped.", true); return; }
   const fd = new FormData(); files.forEach((f) => fd.append("files", f));
-  busy($("#detail-panel"), true);
-  try { setCurrent(await api(`/api/posts/${state.current.id}/photos`, { method: "POST", body: fd })); toast(`${files.length} photo(s) added.`); loadQueue(); }
-  catch (err) { toast(err.message, true); }
-  finally { busy($("#detail-panel"), false); }
+  const panel = $("#detail-panel"); busy(panel, true);
+  try {
+    const post = await api(`/api/posts/${postId}/photos`, { method: "POST", body: fd });
+    if (state.current && state.current.id === postId) setCurrent(post); else await loadPosts();
+    toast(`${files.length} photo(s) added to "${post.title}".`); loadQueue();
+  } catch (err) { toast(err.message, true); }
+  finally { busy(panel, false); }
 }
 $("#photo-files").onchange = async (e) => { if (e.target.files.length) await uploadPhotos(e.target.files); e.target.value = ""; };
 
-// Drag photos straight from the macOS Photos app (or Finder) onto the post.
-(function wirePhotoDrop() {
-  const zone = $("#detail-panel");
+// Shared drag-and-drop wiring for a drop zone. `handler(e)` runs on drop;
+// `active()` gates whether the zone accepts a drop right now; `stop` stops the
+// event bubbling to an enclosing zone (so a card wins over the panel behind it).
+function wireFileDrop(zone, handler, opts = {}) {
   let depth = 0;
+  const active = opts.active || (() => true);
   const has = (e) => e.dataTransfer && [...e.dataTransfer.types].includes("Files");
-  zone.addEventListener("dragenter", (e) => { if (!has(e) || !state.current) return; e.preventDefault(); depth++; zone.classList.add("droptarget"); });
-  zone.addEventListener("dragover", (e) => { if (!has(e) || !state.current) return; e.preventDefault(); e.dataTransfer.dropEffect = "copy"; });
-  zone.addEventListener("dragleave", () => { if (--depth <= 0) { depth = 0; zone.classList.remove("droptarget"); } });
+  const target = opts.highlight ? (typeof opts.highlight === "function" ? opts.highlight : () => opts.highlight) : () => zone;
+  zone.addEventListener("dragenter", (e) => { if (!has(e) || !active()) return; e.preventDefault(); if (opts.stop) e.stopPropagation(); depth++; target(e).classList.add("droptarget"); });
+  zone.addEventListener("dragover", (e) => { if (!has(e) || !active()) return; e.preventDefault(); if (opts.stop) e.stopPropagation(); e.dataTransfer.dropEffect = "copy"; });
+  zone.addEventListener("dragleave", (e) => { if (!active()) return; if (--depth <= 0) { depth = 0; target(e).classList.remove("droptarget"); } });
   zone.addEventListener("drop", async (e) => {
-    if (!has(e) || !state.current) return;
-    e.preventDefault(); depth = 0; zone.classList.remove("droptarget");
-    const files = await collectDropped(e.dataTransfer);
-    if (files.length) await uploadPhotos(files);
+    if (!has(e) || !active()) return;
+    e.preventDefault(); if (opts.stop) e.stopPropagation(); depth = 0; target(e).classList.remove("droptarget");
+    await handler(e);
   });
-})();
+}
+
+// Drop photos (or a folder) onto an open post.
+wireFileDrop($("#detail-panel"), async (e) => {
+  const { files } = await collectDropped(e.dataTransfer);
+  if (files.length) await uploadPhotos(files);
+}, { active: () => !!state.current });
+
+// Drop onto the Posts section: into the open post, else into a new post named
+// after the dropped folder. Dropping onto a specific card adds to that card.
+wireFileDrop($("#posts-panel"), async (e) => {
+  const { files, folderName } = await collectDropped(e.dataTransfer);
+  const images = files.filter((f) => f.type.startsWith("image/"));
+  if (!images.length) { toast("No image files found in what you dropped.", true); return; }
+  let postId = state.current && state.current.id;
+  if (!postId) {
+    const post = await api("/api/posts", json("POST", { title: folderName || "New post" }));
+    await loadPosts(); await openPost(post.id); postId = post.id;
+  }
+  await uploadPhotos(images, postId);
+});
+
+// Safety net: never leave a drop highlight stuck after the drag ends anywhere.
+["drop", "dragend"].forEach((t) => window.addEventListener(t, () =>
+  document.querySelectorAll(".droptarget").forEach((el) => el.classList.remove("droptarget"))));
+
 $("#process").onclick = async () => {
   busy($("#detail-panel"), true); $("#detail-status").textContent = "Processing…";
   try { setCurrent(await api(`/api/posts/${state.current.id}/process`, { method: "POST" })); toast("Photos matched and ordered."); loadQueue(); }

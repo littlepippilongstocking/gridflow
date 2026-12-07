@@ -222,10 +222,12 @@ def distance(p: Profile, q: Profile) -> float:
 
 # --------------------------------------------------------------------------- tone matching
 
-MAX_SHIFT_L = 16.0   # max lightness (exposure) shift at full strength (0..100 scale)
-MAX_SHIFT_AB = 7.0   # max white-balance shift on each colour axis at full strength
-WB_FACTOR = 0.6      # colour-cast matching is gentler than exposure matching
-CHROMA_BOOST_CAP = 1.2  # how much vibrancy may be restored/added to hit the grid
+MAX_SHIFT_L = 10.0   # max lightness (exposure) shift at full strength (0..100 scale)
+EXPOSURE_PULL = 0.55 # fraction of the lightness gap we actually close (keeps each photo's own exposure)
+MAX_SHIFT_AB = 5.0   # max white-balance shift on each colour axis at full strength
+WB_FACTOR = 0.5      # colour-cast matching is gentler than exposure matching
+CAST_PROTECT = 32.0  # the more colourful a photo already is, the less its cast is shifted
+CHROMA_BOOST_CAP = 1.4  # how much vibrancy may be restored/added (per pixel)
 
 FILTERS: Dict[str, Dict[str, float]] = {
     # name: offsets applied after matching. dL, da, db, chroma multiplier, contrast multiplier
@@ -264,36 +266,51 @@ def tone_match(img: Image.Image, target: Optional[Profile], strength: float = 0.
         tgt_mean = np.asarray(target["lab_mean"], dtype=np.float32)
         tgt_std = np.asarray(target["lab_std"], dtype=np.float32)
 
-        # --- Exposure: pull lightness toward the grid, capped. ---
-        dL = np.clip(strength * (tgt_mean[0] - src_mean[0]), -MAX_SHIFT_L * strength, MAX_SHIFT_L * strength)
+        # --- Exposure: nudge lightness toward the grid, gently and capped. ---
+        # Only EXPOSURE_PULL of the gap is closed, so a bright photo stays
+        # brighter than a dark one instead of everything collapsing to one value.
+        dL = np.clip(strength * EXPOSURE_PULL * (tgt_mean[0] - src_mean[0]),
+                     -MAX_SHIFT_L * strength, MAX_SHIFT_L * strength)
         if match_contrast:
-            rL = float(np.clip(tgt_std[0] / src_std[0], 0.85, 1.25))
+            # Only ever ADD contrast toward a punchier grid; never compress, which
+            # was flattening photos and reading as "dull".
+            rL = float(np.clip(tgt_std[0] / src_std[0], 1.0, 1.25))
             Lscale = 1 + strength * 0.5 * (rL - 1)
         else:
             Lscale = 1.0
         out[..., 0] = (lab[..., 0] - src_mean[0]) * Lscale + src_mean[0] + dL
 
-        # --- White balance: align the colour cast gently, WITHOUT desaturating. ---
-        # We shift only the a/b mean (the overall cast); we never scale the a/b
-        # spread down, so each photo keeps its own colour richness and variety.
+        # --- White balance: align the colour cast toward the grid, gently. ---
+        # The shift is scaled down the more colourful the photo already is, so a
+        # vivid blue sky or teal lagoon barely moves while a flat, neutral photo
+        # gets more harmonising.
+        a, b = lab[..., 1], lab[..., 2]
+        old_c = np.sqrt(a * a + b * b)                      # per-pixel chroma before
+        src_chroma = float(old_c.mean())
+        sat_guard = float(np.clip(1.0 - src_chroma / CAST_PROTECT, 0.25, 1.0))
         cap_ab = MAX_SHIFT_AB * strength
-        da = np.clip(WB_FACTOR * strength * (tgt_mean[1] - src_mean[1]), -cap_ab, cap_ab)
-        db = np.clip(WB_FACTOR * strength * (tgt_mean[2] - src_mean[2]), -cap_ab, cap_ab)
-        out[..., 1] = lab[..., 1] + da
-        out[..., 2] = lab[..., 2] + db
+        da = np.clip(WB_FACTOR * strength * sat_guard * (tgt_mean[1] - src_mean[1]), -cap_ab, cap_ab)
+        db = np.clip(WB_FACTOR * strength * sat_guard * (tgt_mean[2] - src_mean[2]), -cap_ab, cap_ab)
+        na, nb = a + da, b + db
 
-        # --- Vibrancy: tone-matching must never make a photo duller than it was.
-        # If the cast shift lowered chroma, scale a/b back up; gently nudge toward
-        # the grid's saturation when the grid is more vivid than the photo. ---
-        src_chroma = float(np.sqrt(flat[:, 1] ** 2 + flat[:, 2] ** 2).mean())
-        new_ab = out[..., 1:3].reshape(-1, 2)
-        new_chroma = float(np.sqrt(new_ab[:, 0] ** 2 + new_ab[:, 1] ** 2).mean()) + 1e-6
+        # --- Per-pixel vibrancy floor: tone-matching must never make ANY region
+        # duller than it was. Where the cast shift reduced a pixel's chroma, scale
+        # it back to its original magnitude (keeping the new, harmonised hue). This
+        # is what stops the washed-out skies: the hue nudges, the colour stays. ---
+        new_c = np.sqrt(na * na + nb * nb) + 1e-6
+        r = np.clip(old_c / new_c, 1.0, CHROMA_BOOST_CAP)
+        na *= r; nb *= r
+
+        # --- Then a gentle, uniform lift toward the grid when the grid as a whole
+        # is more vivid than this photo (adds punch; never removes it). ---
         tgt_chroma = float(target.get("saturation", src_chroma))
-        floor = max(src_chroma, src_chroma + strength * (tgt_chroma - src_chroma)) if tgt_chroma > src_chroma else src_chroma
-        if new_chroma < floor:
-            k = min(floor / new_chroma, CHROMA_BOOST_CAP)
-            out[..., 1] *= k
-            out[..., 2] *= k
+        if tgt_chroma > src_chroma:
+            boost = float(min(1.0 + strength * 0.5 * (tgt_chroma - src_chroma) / max(src_chroma, 1.0),
+                              CHROMA_BOOST_CAP))
+            na *= boost; nb *= boost
+
+        out[..., 1] = na
+        out[..., 2] = nb
 
     f = FILTERS.get(filter_name, FILTERS["none"])
     if f is not FILTERS["none"]:

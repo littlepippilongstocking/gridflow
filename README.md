@@ -62,7 +62,10 @@ Changing settings does not re-edit existing posts. Press *Process* again.
 
 - Colour work is done in CIE L\*a\*b\*. Each image gets a profile: mean and spread of L, a and b, mean chroma, a saturation-weighted hue histogram and a small k-means palette.
 - The target look is a weighted average of the profiles of your most recent tiles.
-- Tone matching works in Lab and makes three bounded moves: it aligns exposure (lightness) and white balance (colour cast) toward the grid, each capped so nothing is repainted, and it preserves vibrancy — saturation is never reduced, only restored or gently lifted toward the grid. It is deliberately not a full statistics transfer, which would pull every photo toward a dull average.
+- Tone matching works in Lab and makes small, bounded moves rather than a full statistics transfer (which pulls every photo toward a dull average):
+  - **Exposure** is only nudged toward the grid — a fraction of the gap, capped — so a bright photo stays brighter than a dark one instead of everything collapsing to one brightness. Contrast is only ever increased toward a punchier grid, never compressed.
+  - **White balance** aligns the colour cast toward the grid, but the shift is scaled down the more colourful a photo already is, so a vivid blue sky or teal lagoon barely moves.
+  - **Vibrancy** is protected per pixel: no region is allowed to end up less colourful than it started, so a sky's hue can nudge toward the grid while its colour stays. When the grid as a whole is more vivid than the photo, saturation is gently lifted toward it. Saturation is never reduced.
 - "Distance" between two images combines mean colour, contrast, saturation and a circular earth-mover distance between hue histograms. Similar scenes score low, sea versus autumn scores high.
 - Ordering minimises the sum of distances between neighbours: exhaustive for up to 8 items, nearest-neighbour plus 2-opt beyond that. The post queue scores horizontal neighbours fully and vertical neighbours at 70%.
 - Grid screenshots are sliced by finding the app background colour from the image border, then the thin background-only gap columns between tiles, then the tall runs of non-background rows inside the grid. Status bar text and icons are too short to count as tile rows. If nothing is detected, the image is treated as a cropped grid and split evenly.

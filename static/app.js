@@ -76,8 +76,8 @@ function renderGrid() {
   });
   $("#pin-hint").innerHTML = g.tiles.length
     ? (g.pinned_count
-        ? `<b>${g.pinned_count}</b> pinned post${g.pinned_count === 1 ? "" : "s"} kept on top. New posts are placed below them. Click a tile to change.`
-        : "Have pinned posts? Click the last pinned tile (top row) so new posts are placed below them.")
+        ? `${g.pinned_auto ? "Auto-detected " : ""}<b>${g.pinned_count}</b> pinned post${g.pinned_count === 1 ? "" : "s"} kept on top. New posts are placed below them. ${g.pinned_auto ? "Wrong? Click" : "Click"} a tile to change.`
+        : "No pinned posts detected. Have some? Click the last pinned tile (top row) so new posts go below them.")
     : "";
   const t = g.target;
   $("#target").innerHTML = t ? `

@@ -203,3 +203,100 @@ def slice_grid(img: Image.Image, columns: int = COLUMNS, ratio_hint: Optional[fl
             if not _is_blank(tile):
                 tiles.append(tile)
     return tiles, float(tile_w / tile_h)
+
+
+# --------------------------------------------------------------- pinned posts
+#
+# Instagram overlays a small white pushpin in the top-right corner of a pinned
+# tile, and pinned posts are always the leading tiles (up to three). The pin is
+# a sparse diagonal silhouette, unlike the solid square "carousel"/"reel" type
+# icons, so we match its shape with a normalised cross-correlation against a
+# bundled silhouette template. Matching the shape (not raw brightness) means a
+# pin is still found when it sits over a bright sky or a white wall, where a
+# plain white-blob test would merge the glyph into the background.
+
+from functools import lru_cache
+from pathlib import Path as _Path
+
+PIN_GLYPH = _Path(__file__).resolve().parent / "assets" / "pin_glyph.png"
+PIN_NCC_THRESHOLD = 0.65   # pins score ~0.83+, other icons ~0.49; wide margin
+MAX_PINS = 3
+
+
+@lru_cache(maxsize=1)
+def _pin_template() -> Optional[np.ndarray]:
+    if not PIN_GLYPH.exists():
+        return None
+    return np.asarray(Image.open(PIN_GLYPH).convert("L"), dtype=np.float32) / 255.0
+
+
+def _best_ncc(field: np.ndarray, tpl: np.ndarray, step: int = 2) -> float:
+    """Max normalised cross-correlation of tpl slid over field (same scale)."""
+    th, tw = tpl.shape
+    H, W = field.shape
+    if H < th or W < tw:
+        return -1.0
+    tc = tpl - tpl.mean()
+    tn = float(np.sqrt((tc * tc).sum()))
+    if tn < 1e-6:
+        return -1.0
+    best = -1.0
+    for y in range(0, H - th + 1, step):
+        for x in range(0, W - tw + 1, step):
+            win = field[y:y + th, x:x + tw]
+            wc = win - win.mean()
+            wn = float(np.sqrt((wc * wc).sum()))
+            if wn < 1e-6:
+                continue
+            v = float((wc * tc).sum()) / (wn * tn)
+            if v > best:
+                best = v
+    return best
+
+
+def _tile_has_pin(tile: Image.Image) -> bool:
+    tpl0 = _pin_template()
+    if tpl0 is None:
+        return False
+    w, h = tile.size
+    if w < 40 or h < 40:
+        return False
+    # top-right corner, where the overlay icons sit
+    roi = tile.crop((int(w * 0.68), 0, w, int(h * 0.34))).convert("RGB")
+    a = np.asarray(roi, dtype=np.int32)
+    mn = a.min(axis=2)
+    spread = a.max(axis=2) - mn
+    white = ((mn >= 225) & (spread <= 28)).astype(np.float32)   # near-white, neutral
+    if white.sum() < 20:                       # no bright glyph at all
+        return False
+    # the pin is ~0.13 of the tile width; scan a few sizes around that so the
+    # match survives different screenshot resolutions
+    base = tpl0.shape[0]
+    best = -1.0
+    for frac in (0.11, 0.13, 0.15, 0.17):
+        size = max(16, int(round(w * frac)))
+        scale = size / base
+        tpl = np.asarray(
+            Image.fromarray((tpl0 * 255).astype("uint8")).resize(
+                (max(8, int(tpl0.shape[1] * scale)), size), Image.BILINEAR
+            ),
+            dtype=np.float32,
+        ) / 255.0
+        best = max(best, _best_ncc(white, tpl))
+    return best >= PIN_NCC_THRESHOLD
+
+
+def detect_pinned_count(tiles: List[Image.Image], max_pins: int = MAX_PINS) -> int:
+    """Best-guess number of leading pinned tiles (0..max_pins).
+
+    Pins are contiguous from the top-left, so we count the leading run of tiles
+    whose top-right corner carries the pushpin glyph. The result is only a
+    guess: the UI lets the user correct it with a click.
+    """
+    count = 0
+    for tile in tiles[:max_pins]:
+        if _tile_has_pin(tile):
+            count += 1
+        else:
+            break
+    return count

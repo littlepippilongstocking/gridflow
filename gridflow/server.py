@@ -13,7 +13,7 @@ from PIL import Image
 from pydantic import BaseModel
 
 from . import imaging, ordering, store
-from .grid import slice_grid
+from .grid import slice_grid, detect_pinned_count
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
@@ -94,6 +94,7 @@ def _grid_payload() -> Dict[str, Any]:
         "tile_ratio": grid.get("tile_ratio", 0.75),
         "updated": grid.get("updated"),
         "pinned_count": pinned,
+        "pinned_auto": bool(grid.get("pinned_auto", False)),
         "target": target,
     }
 
@@ -120,9 +121,15 @@ async def api_grid_screenshot(file: UploadFile = File(...)):
         tid = store.new_id("t")
         _save_thumb(t, store.grid_tile_path(tid))
         state_tiles.append({"id": tid, "profile": imaging.analyze(t)})
-    # Keep the pin count across re-uploads (pinned posts stay pinned on Instagram).
-    pinned = min(int(old.get("pinned_count", 0)), len(state_tiles), 3)
-    store.save_grid({"tiles": state_tiles, "tile_ratio": ratio, "pinned_count": pinned})
+    # Auto-detect the pinned posts (the pushpin glyph on the leading tiles). It
+    # is only a guess — the UI lets the user correct it with a click. If nothing
+    # is detected, fall back to the previous count so a manual choice is not lost.
+    pinned = detect_pinned_count(tiles)
+    if pinned == 0:
+        pinned = min(int(old.get("pinned_count", 0)), len(state_tiles), 3)
+    pinned = min(pinned, len(state_tiles), 3)
+    store.save_grid({"tiles": state_tiles, "tile_ratio": ratio,
+                     "pinned_count": pinned, "pinned_auto": True})
     return _grid_payload()
 
 
@@ -135,6 +142,7 @@ def api_set_pins(body: PinsIn):
     """Set how many leading tiles are pinned (0-3). New posts are placed below them."""
     grid = store.get_grid()
     grid["pinned_count"] = max(0, min(int(body.count), len(grid.get("tiles", [])), 3))
+    grid["pinned_auto"] = False   # the user has set it by hand now
     store.save_grid(grid)
     return _grid_payload()
 

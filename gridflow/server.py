@@ -170,7 +170,8 @@ def _post_payload(post: Dict[str, Any]) -> Dict[str, Any]:
     for ph in post["photos"]:
         photos.append({
             "id": ph["id"], "name": ph["name"],
-            "original_url": f"/files/posts/{pid}/thumbs/{ph['id']}.jpg",
+            "original_url": f"/files/posts/{pid}/thumbs/{ph['id']}.jpg",          # 480px, for the grid cards
+            "original_full_url": f"/files/posts/{pid}/originals/{ph['id']}.{ph.get('ext', 'jpg')}",  # full res, for the lightbox
             "edited_url": f"/files/posts/{pid}/edited/{ph['id']}.jpg" if store.edited_path(pid, ph["id"]).exists() else None,
             "profile": ph.get("profile"), "edited_profile": ph.get("edited_profile"),
         })

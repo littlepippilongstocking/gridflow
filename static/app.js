@@ -260,7 +260,8 @@ function renderDetail() {
   // Snapshot what the lightbox shows: original + edited (if processed) per photo, in order.
   state.lb = order.map((id, i) => {
     const ph = byId[id];
-    return { orig: ph.original_url, edited: ph.edited_url ? ph.edited_url + "?v=" + v : null,
+    return { orig: ph.original_full_url || ph.original_url,   // full resolution for the large view
+             edited: ph.edited_url ? ph.edited_url + "?v=" + v : null,
              label: i === 0 ? "★ Cover" : "Photo " + (i + 1), name: ph.name || "" };
   });
   // Click a photo (not its buttons) to open the before/after view.
